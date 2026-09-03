@@ -22,7 +22,7 @@ const API_SECTIONS = [
 ];
 
 const ALL_SECTIONS = [...GUIDE_SECTIONS, ...API_SECTIONS];
-const FALLBACK_ORIGIN = 'https://osirisai.live';
+const FALLBACK_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 
 export default function DocsClient() {
   const [active, setActive] = useState('overview');
@@ -35,7 +35,10 @@ export default function DocsClient() {
   const paletteItems = useMemo(() => buildPaletteItems(ALL_SECTIONS), []);
 
   /* Snippets should reference the instance the reader is actually on. */
-  useEffect(() => setOrigin(window.location.origin), []);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setOrigin(window.location.origin));
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   /* Belt-and-braces scroll unlock: globals.css handles this via :has(),
      but release the lock imperatively for engines without :has() support. */
@@ -152,7 +155,7 @@ export default function DocsClient() {
             </svg>
             <span className="flex flex-col leading-none">
               <span className="text-[12px] font-bold tracking-[0.3em] text-[var(--gold-primary)] font-mono">
-                OSIRIS
+                WORLDOSVIEW
               </span>
               <span className="text-[9px] font-mono tracking-[0.22em] text-[var(--text-muted)] uppercase mt-[3px]">
                 Docs
@@ -179,7 +182,7 @@ export default function DocsClient() {
           </button>
 
           <a
-            href="https://github.com/simplifaisoul/osiris"
+            href="https://github.com/mohamedshez/worldosview"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="GitHub repository"
@@ -268,12 +271,12 @@ export default function DocsClient() {
               <span className="text-[var(--text-heading)]">Build on the</span>
               <br />
               <span className="bg-gradient-to-r from-[var(--gold-primary)] via-[#F0D060] to-[var(--cyan-primary)] bg-clip-text text-transparent">
-                OSIRIS platform
+                WorldOSView platform
               </span>
             </h1>
 
             <p className="text-[15px] leading-[1.75] text-[var(--text-secondary)] max-w-[42rem]">
-              OSIRIS aggregates aviation, maritime, seismic, conflict, cyber, and OSINT feeds onto a single
+              WorldOSView aggregates aviation, maritime, seismic, conflict, cyber, and OSINT feeds onto a single
               GPU-rendered map — and exposes every one of them as a plain HTTP endpoint. This is the same API the
               dashboard runs on. There is no separate, privileged internal tier.
             </p>
@@ -324,9 +327,10 @@ export default function DocsClient() {
               That boundary is deliberate. Upstream sources disagree about formats, rate limits, and CORS policy, so
               the API layer absorbs those differences and hands back consistent JSON.
             </p>
-            <Callout tone="good" title="No credentials needed">
-              Aviation, maritime, satellites, fires, earthquakes, weather, news, and CVE data all come from public
-              keyless feeds. Keys only matter for the optional RECON scanner and for raising rate limits.
+            <Callout tone="good" title="Useful without credentials">
+              The base map plus aviation, satellites, fires, earthquakes, weather, news, CVE, port, and chokepoint
+              data work from public keyless feeds. Optional credentials add provider quota or capabilities; live AIS
+              ship positions additionally require a persistent Node/Docker receiver.
             </Callout>
           </Section>
 
@@ -373,9 +377,9 @@ print(len(data["commercial_flights"]), "commercial")`,
           </Section>
 
           <Section id="self-hosting" eyebrow="Guide" title="Self-Hosting">
-            <p>OSIRIS needs Node 20+ and no database. A local instance is three commands:</p>
-            <Pre label="Local development" lang="bash">{`git clone https://github.com/simplifaisoul/osiris.git
-cd osiris
+            <p>WorldOSView needs Node 20+ and no database. A local instance is three commands:</p>
+            <Pre label="Local development" lang="bash">{`git clone https://github.com/mohamedshez/worldosview.git
+cd worldosview
 npm install
 npm run dev        # http://localhost:3000`}</Pre>
             <p>For a production build, or to run the checks:</p>
@@ -394,8 +398,8 @@ docker compose up -d`}</Pre>
 
           <Section id="configuration" eyebrow="Guide" title="Configuration">
             <p>
-              Copy <Code>.env.example</Code> to <Code>.env</Code>. Read that file before filling anything in — most of
-              the keys it lists are reserved for future sources and are not consumed by the current code.
+              Copy <Code>.env.example</Code> to <Code>.env</Code>, then fill only the integrations this deployment
+              will use. The map and keyless feeds need no secret; blank optional values leave their capabilities off.
             </p>
             <h3 className="text-[12px] font-mono tracking-[0.15em] uppercase text-[var(--text-primary)] pt-2">
               Read by the application
@@ -403,16 +407,36 @@ docker compose up -d`}</Pre>
             <div className="space-y-2">
               {[
                 {
+                  k: 'NEXT_PUBLIC_SITE_URL',
+                  v: 'Canonical HTTPS origin used by metadata, the sitemap, and share links. Set it to the final deployment domain.',
+                },
+                {
                   k: 'SCANNER_URL / SCANNER_KEY',
                   v: 'Points at the separate RECON scanner backend. SCANNER_KEY must equal that backend’s OSIRIS_KEY. Leave both empty to disable RECON — /api/scanner then returns 503 by design.',
                 },
                 {
-                  k: 'SDK_INGEST_KEY',
-                  v: 'Shared secret for /api/sdk/ingest. The endpoint fails closed: while this is unset, ingestion is disabled and returns 503.',
+                  k: 'INTEL_URL / ASTRA_GPU_URL',
+                  v: 'Optional hosted entity-graph and ASTRA analysis services. Docker Compose supplies its bundled intelligence URL automatically.',
                 },
                 {
-                  k: 'OSIRIS_TELEGRAM_CHANNELS',
-                  v: 'Comma-separated public Telegram channel names (no @) for the Telegram OSINT layer, overriding the curated default set.',
+                  k: 'CLOUDFLARE_API_TOKEN / OPENSKY_* / AIS_API_KEY',
+                  v: 'Enable Cloudflare Radar, authenticated aviation, or live AIS vessel feeds. AIS uses a long-lived WebSocket and is reliable only on a persistent Node/Docker service, not a stateless serverless function.',
+                },
+                {
+                  k: 'PHOTON_API_URL',
+                  v: 'Optional Photon geocoder endpoint. The default public demo is best effort and protected by caching and per-client limits; self-host Photon for sustained production traffic.',
+                },
+                {
+                  k: 'ETHERSCAN_API_KEY / HELIUS_API_KEY',
+                  v: 'Add richer Ethereum and Solana transaction details to keyless baseline wallet analysis.',
+                },
+                {
+                  k: 'GEMINI_API_KEY_1 (and higher)',
+                  v: 'Enables Gemini summaries and analysis. Numbered keys can provide failover and stay server-side.',
+                },
+                {
+                  k: 'SDK_INGEST_KEY / GITHUB_WEBHOOK_*',
+                  v: 'Protect external SDK ingestion and authenticate/forward GitHub webhook events. Ingestion fails closed when its key is unset.',
                 },
                 {
                   k: 'OSIRIS_PORT',
@@ -429,12 +453,11 @@ docker compose up -d`}</Pre>
               ))}
             </div>
             <h3 className="text-[12px] font-mono tracking-[0.15em] uppercase text-[var(--text-primary)] pt-4">
-              Optional — higher rate limits only
+              Reserved compatibility values
             </h3>
             <p>
-              <Code>FIRMS_API_KEY</Code>, <Code>OPENSKY_CLIENT_ID</Code>, <Code>OPENSKY_CLIENT_SECRET</Code>,{' '}
-              <Code>N2YO_API_KEY</Code>, <Code>AIS_API_KEY</Code>. The public keyless feeds are used unless you extend
-              the code to prefer these.
+              <Code>FIRMS_API_KEY</Code>, <Code>N2YO_API_KEY</Code>, and <Code>OSIRIS_TELEGRAM_CHANNELS</Code> are
+              documented for upstream compatibility but are not read by this revision.
             </p>
             <Callout tone="warn" title="Secrets hygiene">
               Generate secrets with <Code>openssl rand -hex 32</Code>. Never commit a populated <Code>.env</Code> —
@@ -596,10 +619,9 @@ docker compose up -d`}</Pre>
           {/* Footer */}
           <footer className="border-t border-white/[0.06] pt-6 pb-16 flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] font-mono text-[var(--text-muted)]">
             {[
-              { href: 'https://github.com/simplifaisoul/osiris', label: 'GitHub' },
-              { href: 'https://discord.gg/EPaFD5FFKf', label: 'Discord' },
-              { href: 'https://x.com/soulsimplifai', label: 'X' },
-              { href: 'https://github.com/simplifaisoul/osiris/issues', label: 'Report an issue' },
+              { href: 'https://github.com/mohamedshez/worldosview', label: 'GitHub' },
+              { href: 'https://github.com/simplifaisoul/osiris', label: 'Upstream OSIRIS' },
+              { href: 'https://github.com/mohamedshez/worldosview/issues', label: 'Report an issue' },
             ].map(l => (
               <a
                 key={l.label}

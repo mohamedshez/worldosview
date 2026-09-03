@@ -6,7 +6,7 @@
  * brain via GET /resolve.
  *
  * Data sources:
- *   - OpenSanctions (OFAC SDN) — bulk CSV, refreshed every 24h
+ *   - U.S. Treasury OFAC SDN exports — bulk CSV, refreshed every 24h
  *   - Wikidata SPARQL — on-demand with aggressive LRU cache
  *
  * Security:
@@ -23,14 +23,17 @@ const PORT = process.env.INTEL_PORT || 4000;
 // §1 — CONFIGURATION
 // ════════════════════════════════════════════════════
 
-const SDN_CSV_URL = 'https://data.opensanctions.org/datasets/latest/us_ofac_sdn/targets.simple.csv';
+const OFAC_EXPORT_ROOT = 'https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports';
+const SDN_CSV_URL = `${OFAC_EXPORT_ROOT}/SDN.CSV`;
+const ALT_CSV_URL = `${OFAC_EXPORT_ROOT}/ALT.CSV`;
+const ADD_CSV_URL = `${OFAC_EXPORT_ROOT}/ADD.CSV`;
 const WIKIDATA_ENDPOINT = 'https://query.wikidata.org/sparql';
-const WIKIDATA_UA = 'OSIRIS-Intel/1.0 (https://osirisai.live; ontology engine)';
+const WIKIDATA_UA = 'WorldOSView-Intel/1.0 (https://github.com/mohamedshez/worldosview; ontology engine)';
 const SDN_REFRESH_MS = 24 * 60 * 60 * 1000; // 24h
 const WIKIDATA_CACHE_TTL = 24 * 60 * 60 * 1000; // 24h
 const WIKIDATA_CACHE_MAX = 10_000;
 
-const ALLOWED_DOMAINS = new Set(['query.wikidata.org', 'data.opensanctions.org', 'www.wikidata.org', 'ip-api.com', 'stat.ripe.net']);
+const ALLOWED_DOMAINS = new Set(['query.wikidata.org', 'sanctionslistservice.ofac.treas.gov', 'www.wikidata.org', 'ip-api.com', 'stat.ripe.net']);
 
 // ════════════════════════════════════════════════════
 // §2 — SANCTIONS INDEX (in-memory graph)
@@ -64,45 +67,105 @@ function parseCsv(text) {
 }
 
 async function loadSanctions() {
-  console.log('[INTEL] Loading OpenSanctions OFAC SDN...');
+  console.log('[INTEL] Loading official OFAC SDN exports...');
   try {
-    const res = await fetch(SDN_CSV_URL, {
-      signal: AbortSignal.timeout(30000),
-      headers: { Accept: 'text/csv' },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const text = await res.text();
+    const headers = {
+      Accept: 'text/csv',
+      'User-Agent': WIKIDATA_UA,
+    };
+    const [sdnRes, altRes, addRes] = await Promise.all([
+      fetch(SDN_CSV_URL, { signal: AbortSignal.timeout(30000), headers }),
+      fetch(ALT_CSV_URL, { signal: AbortSignal.timeout(30000), headers }),
+      fetch(ADD_CSV_URL, { signal: AbortSignal.timeout(30000), headers }),
+    ]);
+    if (!sdnRes.ok) throw new Error(`SDN HTTP ${sdnRes.status}`);
+    if (!altRes.ok) throw new Error(`ALT HTTP ${altRes.status}`);
+    if (!addRes.ok) throw new Error(`ADD HTTP ${addRes.status}`);
+    const [text, altText, addText] = await Promise.all([
+      sdnRes.text(),
+      altRes.text(),
+      addRes.text(),
+    ]);
     const rows = parseCsv(text);
+    const altRows = parseCsv(altText);
+    const addressRows = parseCsv(addText);
     if (rows.length < 2) throw new Error('CSV empty');
 
-    const headers = rows[0];
-    const idx = (col) => headers.indexOf(col);
-    const i = {
-      id: idx('id'), schema: idx('schema'), name: idx('name'),
-      aliases: idx('aliases'), countries: idx('countries'),
-      programs: idx('program_ids'), sanctions: idx('sanctions'),
-      first_seen: idx('first_seen'), last_seen: idx('last_seen'),
+    const clean = (value = '') => {
+      const trimmed = value.trim();
+      return /^-0-$/.test(trimmed) ? '' : trimmed;
+    };
+    const aliasesById = new Map();
+    for (const row of altRows) {
+      const id = clean(row[0]);
+      const alias = clean(row[3]);
+      if (!id || !alias) continue;
+      if (!aliasesById.has(id)) aliasesById.set(id, []);
+      aliasesById.get(id).push(alias);
+    }
+    const countriesById = new Map();
+    for (const row of addressRows) {
+      const id = clean(row[0]);
+      const country = clean(row[4]);
+      if (!id || !country) continue;
+      if (!countriesById.has(id)) countriesById.set(id, []);
+      countriesById.get(id).push(country);
+    }
+    const schemaFor = (raw) => {
+      switch (clean(raw).toLowerCase()) {
+        case 'individual': return 'Person';
+        case 'entity': return 'Organization';
+        case 'vessel': return 'Vessel';
+        case 'aircraft': return 'Airplane';
+        default: return 'Organization';
+      }
+    };
+    const parsePrograms = (raw) => clean(raw)
+      .split(/\]\s*\[|[;,]/)
+      .map(program => program.replace(/[\[\]]/g, '').trim())
+      .filter(Boolean);
+    const parseWallets = (remarks) => {
+      const wallets = [];
+      const seen = new Set();
+      const pattern = /Digital Currency Address\s*-\s*([A-Z0-9-]+)\s+([A-Za-z0-9]+)/gi;
+      for (const match of remarks.matchAll(pattern)) {
+        const rawAsset = match[1].toUpperCase();
+        const asset = rawAsset === 'XBT' ? 'BTC' : rawAsset;
+        const address = match[2];
+        const key = `${asset}:${address.toLowerCase()}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          wallets.push({ asset, address });
+        }
+      }
+      return wallets;
     };
 
     const entries = [];
     const byNorm = new Map();
 
-    for (let r = 1; r < rows.length; r++) {
-      const row = rows[r];
-      if (!row[i.name]) continue;
+    for (const row of rows) {
+      const id = clean(row[0]);
+      const name = clean(row[1]);
+      if (!id || !name) continue;
+      const remarks = clean(row[11]);
       const entry = {
-        id: row[i.id] || '',
-        schema: row[i.schema] || 'LegalEntity',
-        name: row[i.name],
-        aliases: (row[i.aliases] || '').split(';').map(s => s.trim()).filter(Boolean),
-        countries: (row[i.countries] || '').split(';').map(s => s.trim()).filter(Boolean),
-        programs: (row[i.programs] || '').split(';').map(s => s.trim()).filter(Boolean),
-        sanctions: row[i.sanctions] || '',
-        first_seen: i.first_seen >= 0 ? row[i.first_seen] : undefined,
+        id: `ofac-${id}`,
+        schema: schemaFor(row[2]),
+        name,
+        aliases: [...new Set(aliasesById.get(id) || [])],
+        countries: [...new Set(countriesById.get(id) || [])],
+        programs: parsePrograms(row[3]),
+        sanctions: remarks,
+        wallets: parseWallets(remarks),
       };
       entries.push(entry);
 
-      const keys = new Set([entry.name, ...entry.aliases].map(normName));
+      const keys = new Set([
+        entry.name,
+        ...entry.aliases,
+        ...entry.wallets.map(wallet => wallet.address),
+      ].map(normName));
       for (const key of keys) {
         if (!key) continue;
         if (!byNorm.has(key)) byNorm.set(key, []);
@@ -132,7 +195,7 @@ function sanctionsSearch(query, limit = 5) {
     if (results.length >= limit) break;
     if (seen.has(entry.id)) continue;
     const n = normName(entry.name);
-    if (n.includes(q) || entry.aliases.some(a => normName(a).includes(q))) {
+    if (n.includes(q) || [...entry.aliases, ...entry.wallets.map(wallet => wallet.address)].some(a => normName(a).includes(q))) {
       seen.add(entry.id);
       results.push(entry);
     }
@@ -745,7 +808,7 @@ app.get('/resolve', async (req, res) => {
       nodes: result.nodes,
       links: result.links,
       entity: { type, id },
-      source: 'OSIRIS Intelligence Layer',
+      source: 'WorldOSView Intelligence Layer',
       sanctions_index_size: sanctionsIndex.entries.length,
       wikidata_cache_hits: wdCache.size,
       timestamp: new Date().toISOString(),
@@ -761,7 +824,7 @@ app.get('/resolve', async (req, res) => {
 // ════════════════════════════════════════════════════
 
 async function boot() {
-  console.log('[INTEL] OSIRIS Intelligence Layer starting...');
+  console.log('[INTEL] WorldOSView Intelligence Layer starting...');
   await loadSanctions();
   // Refresh sanctions every 24h
   setInterval(() => loadSanctions(), SDN_REFRESH_MS);

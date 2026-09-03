@@ -4,20 +4,17 @@ import { isRateLimited, getClientIp } from '@/lib/ssrf-guard';
 export const dynamic = 'force-dynamic';
 
 /**
- * Thin proxy to the OSIRIS Intelligence Layer (osiris-intel).
+ * Thin proxy to the optional WorldOSView Intelligence Layer.
  *
- * In Docker: fetches from http://osiris-intel:4000/resolve
- * In dev:    fetches from http://localhost:4000/resolve
+ * Docker Compose supplies INTEL_URL=http://osiris-intel:4000.
+ * Other deployments must configure INTEL_URL explicitly.
  *
  * All intelligence logic lives in the intel container — this route
  * just validates the request and forwards it.
  */
 
-const INTEL_URL = process.env.INTEL_URL || (
-  process.env.NODE_ENV === 'production'
-    ? 'http://osiris-intel:4000'
-    : 'http://localhost:4000'
-);
+const INTEL_URL = process.env.INTEL_URL?.trim()
+  || (process.env.NODE_ENV === 'development' ? 'http://localhost:4000' : undefined);
 
 const ALLOWED_TYPES = new Set(['aircraft', 'vessel', 'company', 'person', 'ip', 'country']);
 
@@ -39,6 +36,18 @@ export async function GET(req: Request) {
   }
   if (!id || id.length < 2 || id.length > 200) {
     return NextResponse.json({ error: 'Invalid id (2-200 chars)' }, { status: 400 });
+  }
+
+  if (!INTEL_URL) {
+    return NextResponse.json(
+      {
+        error: 'Entity expansion is not configured for this deployment',
+        code: 'INTEL_NOT_CONFIGURED',
+        nodes: [],
+        links: [],
+      },
+      { status: 503 },
+    );
   }
 
   try {
@@ -66,7 +75,7 @@ export async function GET(req: Request) {
       headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=7200' },
     });
   } catch (e) {
-    console.error('[OSIRIS] Intel proxy error:', e instanceof Error ? e.message : e);
+    console.error('[WorldOSView] Intel proxy error:', e instanceof Error ? e.message : e);
     return NextResponse.json(
       { error: 'Intelligence layer unavailable', nodes: [], links: [] },
       { status: 502 },

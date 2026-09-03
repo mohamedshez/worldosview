@@ -3,6 +3,129 @@ import { stealthFetch } from '@/lib/stealthFetch';
 import { cachedSource } from '@/lib/sourceCache';
 
 export const maxDuration = 60;
+
+const DEFAULT_RESPONSE_LIMIT = 5_000;
+const MAX_RESPONSE_LIMIT = 7_500;
+
+type CameraWithSource = { source?: unknown };
+
+interface CameraBatch<T extends CameraWithSource> {
+  region: string;
+  cameras: readonly T[];
+}
+
+type ParsedLimit =
+  | { ok: true; value: number }
+  | { ok: false; error: string };
+
+function parseResponseLimit(rawLimit: string | null): ParsedLimit {
+  if (rawLimit === null) return { ok: true, value: DEFAULT_RESPONSE_LIMIT };
+
+  if (!/^\d+$/.test(rawLimit)) {
+    return {
+      ok: false,
+      error: `limit must be a whole number between 1 and ${MAX_RESPONSE_LIMIT}`,
+    };
+  }
+
+  const value = Number(rawLimit);
+  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_RESPONSE_LIMIT) {
+    return {
+      ok: false,
+      error: `limit must be a whole number between 1 and ${MAX_RESPONSE_LIMIT}`,
+    };
+  }
+
+  return { ok: true, value };
+}
+
+/**
+ * Fairly samples a capped response without letting the first or largest region
+ * monopolise it. Each pass takes at most one camera per region, while sources
+ * within a region are rotated in first-seen order. The same batches always
+ * produce the same result and an uncapped response keeps its original order.
+ */
+function selectDiverseCameras<T extends CameraWithSource>(
+  batches: readonly CameraBatch<T>[],
+  limit: number,
+): T[] {
+  if (limit <= 0) return [];
+
+  const available = batches.reduce((total, batch) => total + batch.cameras.length, 0);
+  if (available <= limit) return batches.flatMap(batch => [...batch.cameras]);
+
+  interface SourceQueue {
+    cameras: T[];
+    index: number;
+  }
+
+  interface RegionQueue {
+    sources: SourceQueue[];
+    nextSource: number;
+    remaining: number;
+  }
+
+  const regionQueues: RegionQueue[] = batches
+    .filter(batch => batch.cameras.length > 0)
+    .map(batch => {
+      const camerasBySource = new Map<string, T[]>();
+
+      for (const camera of batch.cameras) {
+        const source = typeof camera.source === 'string' && camera.source.trim()
+          ? camera.source.trim()
+          : 'Unknown';
+        const sourceCameras = camerasBySource.get(source);
+        if (sourceCameras) sourceCameras.push(camera);
+        else camerasBySource.set(source, [camera]);
+      }
+
+      return {
+        sources: [...camerasBySource.values()].map(cameras => ({ cameras, index: 0 })),
+        nextSource: 0,
+        remaining: batch.cameras.length,
+      };
+    });
+
+  const selected: T[] = [];
+
+  while (selected.length < limit) {
+    let madeProgress = false;
+
+    for (const region of regionQueues) {
+      if (selected.length >= limit) break;
+      if (region.remaining === 0) continue;
+
+      for (let attempt = 0; attempt < region.sources.length; attempt += 1) {
+        const sourceIndex = (region.nextSource + attempt) % region.sources.length;
+        const source = region.sources[sourceIndex];
+        if (source.index >= source.cameras.length) continue;
+
+        selected.push(source.cameras[source.index]);
+        source.index += 1;
+        region.remaining -= 1;
+        region.nextSource = (sourceIndex + 1) % region.sources.length;
+        madeProgress = true;
+        break;
+      }
+    }
+
+    if (!madeProgress) break;
+  }
+
+  return selected;
+}
+
+function countBySource(cameras: readonly CameraWithSource[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const camera of cameras) {
+    const source = typeof camera.source === 'string' && camera.source.trim()
+      ? camera.source.trim()
+      : 'Unknown';
+    counts[source] = (counts[source] || 0) + 1;
+  }
+  return counts;
+}
+
 import { fetchAsfinagCameras } from './asfinag';
 import { fetchBulgariaCameras } from './bulgaria';
 import { fetchGreeceCameras } from './greece';
@@ -506,7 +629,7 @@ function withBudget(region: string, fetcher: RegionFetcher): ReturnType<RegionFe
     fetcher().finally(() => clearTimeout(timer)),
     new Promise<Awaited<ReturnType<RegionFetcher>>>(resolve => {
       timer = setTimeout(() => {
-        console.warn(`[OSIRIS] cctv:${region} over ${REGION_BUDGET_MS}ms — returning without it`);
+        console.warn(`[WorldOSView] cctv:${region} over ${REGION_BUDGET_MS}ms — returning without it`);
         resolve([]);
       }, REGION_BUDGET_MS);
     }),
@@ -621,6 +744,20 @@ function getRegionsForBounds(lat: number, lng: number, radius: number): string[]
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    const parsedLimit = parseResponseLimit(searchParams.get('limit'));
+    if (!parsedLimit.ok) {
+      return NextResponse.json({
+        cameras: [],
+        error: parsedLimit.error,
+        code: 'INVALID_LIMIT',
+        limits: { default: DEFAULT_RESPONSE_LIMIT, max: MAX_RESPONSE_LIMIT },
+      }, {
+        status: 400,
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+
+    const limit = parsedLimit.value;
     const region = searchParams.get('region');
     const lat = parseFloat(searchParams.get('lat') || '0');
     const lng = parseFloat(searchParams.get('lng') || '0');
@@ -643,26 +780,39 @@ export async function GET(request: Request) {
       regionsToFetch.map(r => withBudget(r, REGION_FETCHERS[r]))
     );
 
-    const allCameras: any[] = [];
-    const sources: Record<string, number> = {};
+    const batches: CameraBatch<CameraWithSource>[] = [];
+    const availableSources: Record<string, number> = {};
 
-    for (const result of results) {
+    for (const [index, result] of results.entries()) {
       if (result.status === 'fulfilled') {
+        batches.push({ region: regionsToFetch[index], cameras: result.value });
         for (const cam of result.value) {
-          allCameras.push(cam);
-          sources[cam.source] = (sources[cam.source] || 0) + 1;
+          const source = typeof cam.source === 'string' && cam.source.trim()
+            ? cam.source.trim()
+            : 'Unknown';
+          availableSources[source] = (availableSources[source] || 0) + 1;
         }
       }
     }
 
-    const cacheControl = allCameras.length < 50 
-      ? 'no-store, max-age=0' 
+    const available = batches.reduce((total, batch) => total + batch.cameras.length, 0);
+    const cameras = selectDiverseCameras(batches, limit);
+    const returned = cameras.length;
+    const truncated = returned < available;
+
+    const cacheControl = available < 50
+      ? 'no-store, max-age=0'
       : 'public, s-maxage=300, stale-while-revalidate=600';
 
     return NextResponse.json({
-      cameras: allCameras,
-      total: allCameras.length,
-      sources,
+      cameras,
+      total: returned,
+      returned,
+      available,
+      truncated,
+      limit,
+      sources: countBySource(cameras),
+      available_sources: availableSources,
       regions: regionsToFetch,
       timestamp: new Date().toISOString(),
     }, {

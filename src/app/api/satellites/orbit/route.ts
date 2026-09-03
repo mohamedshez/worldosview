@@ -1,52 +1,119 @@
 import { NextResponse } from 'next/server';
-import { existsSync, readFileSync } from 'fs';
-import { join } from 'path';
 import { orbitPath, orbitalPeriodMinutes, splitAtAntimeridian } from '@/lib/orbit';
+import { getClientIp, isRateLimited } from '@/lib/ssrf-guard';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * OSIRIS — one satellite's orbit track.
+ * WorldOSView — one satellite's orbit track.
  *
- * Returns a full revolution, sampled from the same TLE the map position came
- * from, so the track passes through the satellite rather than near it.
+ * Returns a full revolution for the requested NORAD id, centred on the epoch
+ * used for the map marker so the track passes through the satellite.
  *
  * Served on demand rather than bundled into /api/satellites: that response is
  * already several megabytes for ~19,000 satellites, and an operator looks at
  * one orbit at a time.
  *
- * The TLE catalogue is the disk cache the satellites route already maintains.
- * Reading it here avoids a second fetch to CelesTrak, which rate-limits.
+ * Route functions are separate deployments on Vercel, so this endpoint cannot
+ * read a catalogue written by /api/satellites. Resolve only the requested TLE
+ * here and let Next's fetch cache provide the cross-instance cache; the small
+ * in-memory map below avoids duplicate work on a warm function instance.
  */
-
-const CACHE_FILE = join(process.cwd(), '.next', 'cache', 'satellites-tle-cache.json');
 
 interface Tle { name: string; line1: string; line2: string }
 
-let cache: { at: number; byNorad: Map<string, Tle> } | null = null;
-const CACHE_TTL_MS = 5 * 60_000;
+interface TleCacheEntry {
+  expiresAt: number;
+  tle: Tle | null;
+}
+
+const CELESTRAK_LOOKUP = 'https://celestrak.org/NORAD/elements/gp.php';
+const TLE_REVALIDATE_SECONDS = 60 * 60;
+const TLE_CACHE_TTL_MS = TLE_REVALIDATE_SECONDS * 1000;
+const TLE_MISS_TTL_MS = 60_000;
+const MAX_TLE_CACHE_ENTRIES = 256;
+const tleCache = new Map<string, TleCacheEntry>();
+const inFlight = new Map<string, Promise<Tle | null>>();
 
 /** NORAD id lives in columns 3-7 of line 1. */
 function noradOf(line1: string): string {
   return line1.substring(2, 7).trim();
 }
 
-function catalogue(): Map<string, Tle> {
-  if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.byNorad;
-  const byNorad = new Map<string, Tle>();
-  try {
-    if (existsSync(CACHE_FILE)) {
-      const parsed = JSON.parse(readFileSync(CACHE_FILE, 'utf8')) as { sats?: Tle[] };
-      for (const sat of parsed.sats ?? []) {
-        if (sat?.line1 && sat?.line2) byNorad.set(noradOf(sat.line1), sat);
-      }
-    }
-  } catch {
-    // A corrupt cache means no orbits, not a broken map: the caller falls back
-    // to showing the satellite without its track.
+/** Parse the one two- or three-line record returned by a CATNR lookup. */
+function parseTle(text: string, noradId: string): Tle | null {
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+
+  for (let i = 0; i < lines.length - 1; i++) {
+    if (!lines[i].startsWith('1 ') || !lines[i + 1]?.startsWith('2 ')) continue;
+
+    const line1 = lines[i];
+    const line2 = lines[i + 1];
+    if (String(Number(noradOf(line1))) !== noradId) continue;
+
+    const rawName = i > 0 && !lines[i - 1].startsWith('2 ') ? lines[i - 1] : '';
+    return {
+      name: rawName.replace(/^0\s+/, '').trim() || `SAT-${noradId}`,
+      line1,
+      line2,
+    };
   }
-  cache = { at: Date.now(), byNorad };
-  return byNorad;
+
+  return null;
+}
+
+function rememberTle(noradId: string, tle: Tle | null): void {
+  // A numeric id is user input. Bound the warm cache so a scan over ids cannot
+  // grow one function instance indefinitely.
+  if (!tleCache.has(noradId) && tleCache.size >= MAX_TLE_CACHE_ENTRIES) {
+    const oldest = tleCache.keys().next().value;
+    if (oldest !== undefined) tleCache.delete(oldest);
+  }
+  tleCache.set(noradId, {
+    tle,
+    expiresAt: Date.now() + (tle ? TLE_CACHE_TTL_MS : TLE_MISS_TTL_MS),
+  });
+}
+
+async function fetchTle(noradId: string): Promise<Tle | null> {
+  const cached = tleCache.get(noradId);
+  if (cached && cached.expiresAt > Date.now()) return cached.tle;
+
+  const pending = inFlight.get(noradId);
+  if (pending) return pending;
+
+  const request = (async () => {
+    try {
+      const url = `${CELESTRAK_LOOKUP}?CATNR=${encodeURIComponent(noradId)}&FORMAT=tle`;
+      const response = await fetch(url, {
+        headers: { 'User-Agent': 'WorldOSView/0.2 (satellite-orbit)' },
+        signal: AbortSignal.timeout(15_000),
+        next: { revalidate: TLE_REVALIDATE_SECONDS },
+      });
+      if (!response.ok) {
+        rememberTle(noradId, null);
+        return null;
+      }
+
+      const tle = parseTle(await response.text(), noradId);
+      rememberTle(noradId, tle);
+      return tle;
+    } catch {
+      // A missing upstream TLE means no orbit, not a broken map: the caller
+      // continues to show the satellite marker without its track.
+      rememberTle(noradId, null);
+      return null;
+    }
+  })();
+
+  inFlight.set(noradId, request);
+  try {
+    return await request;
+  } finally {
+    // Delete only our own request in case this code is later extended with a
+    // forced refresh that replaces an in-flight lookup.
+    if (inFlight.get(noradId) === request) inFlight.delete(noradId);
+  }
 }
 
 /**
@@ -77,7 +144,14 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'numeric NORAD id required' }, { status: 400 });
   }
 
-  const tle = catalogue().get(String(Number(id)));
+  if (isRateLimited(getClientIp(req), 30, 60_000)) {
+    return NextResponse.json(
+      { error: 'Rate limit exceeded', detail: 'Maximum 30 orbit lookups per minute.' },
+      { status: 429, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  const tle = await fetchTle(String(Number(id)));
   if (!tle) {
     return NextResponse.json({ error: 'not in catalogue', noradId: id }, { status: 404 });
   }

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="WorldOSView">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="70%">
+      <stop offset="0" stop-color="#19170f"/>
+      <stop offset="1" stop-color="#06060c"/>
+    </radialGradient>
+    <linearGradient id="signal" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#f4dc83"/>
+      <stop offset=".55" stop-color="#d4af37"/>
+      <stop offset="1" stop-color="#00e5ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="170" fill="none" stroke="#d4af37" stroke-width="8" opacity=".34"/>
+  <circle cx="256" cy="256" r="126" fill="none" stroke="#00e5ff" stroke-width="3" stroke-dasharray="10 16" opacity=".38"/>
+  <path d="M112 256c42-62 90-93 144-93s102 31 144 93c-42 62-90 93-144 93s-102-31-144-93Z" fill="none" stroke="url(#signal)" stroke-width="15" stroke-linejoin="round"/>
+  <path d="m172 218 35 91 49-68 49 68 35-91" fill="none" stroke="#f4f0e6" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="256" cy="256" r="18" fill="#00e5ff"/>
+  <path d="M256 54v42M256 416v42M54 256h42M416 256h42" stroke="#d4af37" stroke-width="7" stroke-linecap="round"/>
+</svg>

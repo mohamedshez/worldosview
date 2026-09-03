@@ -1,28 +1,30 @@
 import { NextResponse } from 'next/server';
 import { httpJson, optional } from '@/lib/httpJson';
 import { cachedSource } from '@/lib/sourceCache';
+import { getClientIp, isRateLimited } from '@/lib/ssrf-guard';
 
 export const maxDuration = 20;
 
 /**
- * OSIRIS — Location search for the route planner.
+ * WorldOSView — Location search for the route planner.
  *
  * Nominatim alone was the problem: it is a *geocoder*, not a type-ahead index,
  * so it needs near-complete input. Measured side by side, "eiffel tow" returns
  * nothing from Nominatim and the correct Paris landmark from Photon; "sydny
  * opera house" (typo) returns one weak hit vs six good ones.
  *
- * Photon is Komoot's autocomplete index over the same OSM data — prefix and
- * fuzzy tolerant — so it leads. Nominatim still runs as a supplement because it
- * resolves some structured/administrative phrasings Photon ranks poorly, and
- * merging the two is what closes the "location is 100% missing" gap.
+ * Photon is Komoot's autocomplete index over OSM data and is prefix/fuzzy
+ * tolerant. It is the only provider called by this type-ahead route: the public
+ * Nominatim service policy forbids client-side autocomplete workloads.
  *
- * Both are keyless OSM community services and both ask for an identifying
- * User-Agent, which lib/httpJson supplies.
+ * The keyless service receives the identifying User-Agent supplied by
+ * lib/httpJson. A ten-minute cache and a per-client rate limit protect the
+ * shared public demo endpoint; production operators can point this route at a
+ * self-hosted Photon instance with PHOTON_API_URL.
  */
 
-const PHOTON = 'https://photon.komoot.io/api';
-const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
+const PHOTON = (process.env.PHOTON_API_URL || 'https://photon.komoot.io/api').replace(/\/+$/, '');
+export const MAX_QUERY_LENGTH = 160;
 
 export interface GeoResult {
   name: string;
@@ -150,12 +152,6 @@ async function searchPhoton(q: string, lat?: number, lng?: number): Promise<GeoR
   return (json.features || []).map(normalizePhoton).filter((r): r is GeoResult => r !== null);
 }
 
-async function searchNominatim(q: string): Promise<GeoResult[]> {
-  const url = `${NOMINATIM}?q=${encodeURIComponent(q)}&format=json&limit=6&addressdetails=0`;
-  const json = await httpJson<NominatimRow[]>(url, { timeoutMs: 8000 });
-  return (Array.isArray(json) ? json : []).map(normalizeNominatim).filter((r): r is GeoResult => r !== null);
-}
-
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -164,6 +160,18 @@ export async function GET(request: Request) {
     const lng = parseFloat(searchParams.get('lng') || '');
 
     if (q.length < 2) return NextResponse.json({ results: [] });
+    if (q.length > MAX_QUERY_LENGTH) {
+      return NextResponse.json(
+        { results: [], error: `Search is limited to ${MAX_QUERY_LENGTH} characters` },
+        { status: 400 },
+      );
+    }
+    if (isRateLimited(`geosearch:${getClientIp(request)}`, 30, 60_000)) {
+      return NextResponse.json(
+        { results: [], error: 'Too many searches. Please wait a minute and try again.' },
+        { status: 429, headers: { 'Retry-After': '60' } },
+      );
+    }
 
     // Bias is rounded so panning slightly still reuses the cached search.
     const biasKey = Number.isFinite(lat) && Number.isFinite(lng)
@@ -174,11 +182,8 @@ export async function GET(request: Request) {
     const results = await cachedSource<GeoResult>(
       key,
       async () => {
-        const [photon, nominatim] = await Promise.all([
-          optional(searchPhoton(q, lat, lng)),
-          optional(searchNominatim(q)),
-        ]);
-        return mergeResults(photon || [], nominatim || []);
+        const photon = await optional(searchPhoton(q, lat, lng));
+        return mergeResults(photon || [], []);
       },
       10 * 60 * 1000,
     )();
@@ -188,7 +193,7 @@ export async function GET(request: Request) {
       { headers: { 'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=1800' } },
     );
   } catch (error) {
-    console.error('[OSIRIS] Geosearch error:', error);
+    console.error('[WorldOSView] Geosearch error:', error);
     return NextResponse.json({ results: [], error: 'Search failed' }, { status: 500 });
   }
 }

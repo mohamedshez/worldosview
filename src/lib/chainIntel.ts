@@ -609,7 +609,7 @@ export async function analyseAddress(addressRaw: string, chainOverride?: Chain):
     risk: { ...risk, factors },
     labels: raw.labels,
     tokens: raw.tokens,
-    sources: [...raw.sources, 'CoinGecko', 'OpenSanctions / US OFAC SDN'],
+    sources: [...raw.sources, 'CoinGecko', 'U.S. Treasury OFAC Sanctions List Service'],
     partial: raw.partial,
   };
 }

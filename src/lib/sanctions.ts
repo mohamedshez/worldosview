@@ -1,12 +1,9 @@
 /**
  * OFAC SDN sanctioned-entity lookup.
  *
- * Source: [OpenSanctions](https://www.opensanctions.org/) `us_ofac_sdn`
- * dataset, distributed as a simple CSV under CC-BY 4.0. OpenSanctions
- * normalises the upstream Treasury data into a flat schema with stable
- * field names and an entity-type discriminator (`Person`, `Organization`,
- * `Vessel`, `Aircraft`, …), which is far easier to consume than the raw
- * SDN XML.
+ * Source: the U.S. Treasury OFAC Sanctions List Service legacy CSV exports.
+ * Both the primary SDN rows and alternate-name rows are fetched from the
+ * official publisher and joined by OFAC entity id.
  *
  * The whole list (~7 MB, low-tens-of-thousands of entries) is downloaded
  * once on first use, parsed into normalised lookup indices, and refreshed
@@ -16,8 +13,15 @@
  * serving the previous snapshot rather than leaving the route blind.
  */
 
-const SDN_CSV_URL =
-  'https://data.opensanctions.org/datasets/latest/us_ofac_sdn/targets.simple.csv';
+const OFAC_EXPORT_ROOT =
+  'https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports';
+const SDN_CSV_URL = `${OFAC_EXPORT_ROOT}/SDN.CSV`;
+const ALT_CSV_URL = `${OFAC_EXPORT_ROOT}/ALT.CSV`;
+const ADD_CSV_URL = `${OFAC_EXPORT_ROOT}/ADD.CSV`;
+const OFAC_HEADERS = {
+  Accept: 'text/csv',
+  'User-Agent': 'WorldOSView/0.2 (+https://github.com/mohamedshez/worldosview)',
+};
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -39,6 +43,7 @@ export interface SanctionEntry {
   countries: string[];
   programs: string[];
   sanctions: string;
+  wallets: Array<{ asset: string; address: string }>;
   first_seen?: string;
   last_seen?: string;
 }
@@ -68,7 +73,7 @@ export function normName(s: string): string {
 
 /**
  * Minimal CSV parser tolerant of double-quoted fields with embedded
- * commas, newlines and `""` escapes. The OpenSanctions CSV is well-formed
+ * commas, newlines and `""` escapes. The OFAC CSV exports are well-formed
  * so we don't need a heavyweight parser — `papaparse` etc. would just
  * pull a dependency for the same job.
  */
@@ -119,51 +124,120 @@ async function loadList(): Promise<LoadedList> {
 
   inflight = (async () => {
     try {
-      const res = await fetch(SDN_CSV_URL, {
-        signal: AbortSignal.timeout(30_000),
-        headers: { Accept: 'text/csv' },
-      });
-      if (!res.ok) throw new Error(`OpenSanctions HTTP ${res.status}`);
-      const text = await res.text();
-      const rows = parseCsv(text);
-      if (rows.length < 2) throw new Error('OpenSanctions CSV empty');
+      const [sdnRes, altRes, addRes] = await Promise.all([
+        fetch(SDN_CSV_URL, {
+          signal: AbortSignal.timeout(30_000),
+          headers: OFAC_HEADERS,
+        }),
+        fetch(ALT_CSV_URL, {
+          signal: AbortSignal.timeout(30_000),
+          headers: OFAC_HEADERS,
+        }),
+        fetch(ADD_CSV_URL, {
+          signal: AbortSignal.timeout(30_000),
+          headers: OFAC_HEADERS,
+        }),
+      ]);
+      if (!sdnRes.ok) throw new Error(`OFAC SDN HTTP ${sdnRes.status}`);
+      if (!altRes.ok) throw new Error(`OFAC ALT HTTP ${altRes.status}`);
+      if (!addRes.ok) throw new Error(`OFAC ADD HTTP ${addRes.status}`);
 
-      const headers = rows[0];
-      const idx = (col: string) => headers.indexOf(col);
-      const i = {
-        id: idx('id'),
-        schema: idx('schema'),
-        name: idx('name'),
-        aliases: idx('aliases'),
-        countries: idx('countries'),
-        programs: idx('program_ids'),
-        sanctions: idx('sanctions'),
-        first_seen: idx('first_seen'),
-        last_seen: idx('last_seen'),
+      const [sdnText, altText, addText] = await Promise.all([
+        sdnRes.text(),
+        altRes.text(),
+        addRes.text(),
+      ]);
+      const rows = parseCsv(sdnText);
+      const altRows = parseCsv(altText);
+      const addressRows = parseCsv(addText);
+      if (rows.length < 2) throw new Error('OFAC SDN CSV empty');
+
+      const clean = (value = '') => {
+        const trimmed = value.trim();
+        return /^-0-$/.test(trimmed) ? '' : trimmed;
+      };
+      const aliasesById = new Map<string, string[]>();
+      for (const row of altRows) {
+        const id = clean(row[0]);
+        const alias = clean(row[3]);
+        if (!id || !alias) continue;
+        const aliases = aliasesById.get(id);
+        if (aliases) aliases.push(alias);
+        else aliasesById.set(id, [alias]);
+      }
+
+      const countriesById = new Map<string, string[]>();
+      for (const row of addressRows) {
+        const id = clean(row[0]);
+        const country = clean(row[4]);
+        if (!id || !country) continue;
+        const countries = countriesById.get(id);
+        if (countries) countries.push(country);
+        else countriesById.set(id, [country]);
+      }
+
+      const schemaFor = (raw: string): Schema => {
+        switch (clean(raw).toLowerCase()) {
+          case 'individual': return 'Person';
+          case 'entity': return 'Organization';
+          case 'vessel': return 'Vessel';
+          case 'aircraft': return 'Airplane';
+          // In OFAC's legacy format the null value (-0-) is used for the
+          // ordinary organization/entity category. Individuals, vessels and
+          // aircraft are the only categories called out explicitly.
+          default: return 'Organization';
+        }
+      };
+
+      const parsePrograms = (raw: string): string[] => clean(raw)
+        .split(/\]\s*\[|[;,]/)
+        .map((program) => program.replace(/[\[\]]/g, '').trim())
+        .filter(Boolean);
+
+      const parseWallets = (remarks: string): Array<{ asset: string; address: string }> => {
+        const wallets: Array<{ asset: string; address: string }> = [];
+        const seen = new Set<string>();
+        const pattern = /Digital Currency Address\s*-\s*([A-Z0-9-]+)\s+([A-Za-z0-9]+)/gi;
+        for (const match of remarks.matchAll(pattern)) {
+          const rawAsset = match[1].toUpperCase();
+          const asset = rawAsset === 'XBT' ? 'BTC' : rawAsset;
+          const address = match[2];
+          const key = `${asset}:${address.toLowerCase()}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            wallets.push({ asset, address });
+          }
+        }
+        return wallets;
       };
 
       const entries: SanctionEntry[] = [];
       const byNormName = new Map<string, SanctionEntry[]>();
 
-      for (let r = 1; r < rows.length; r++) {
-        const row = rows[r];
-        if (!row[i.name]) continue;
+      for (const row of rows) {
+        const id = clean(row[0]);
+        const name = clean(row[1]);
+        if (!id || !name) continue;
+        const remarks = clean(row[11]);
         const entry: SanctionEntry = {
-          id: row[i.id] || '',
-          schema: row[i.schema] || 'LegalEntity',
-          name: row[i.name],
-          aliases: (row[i.aliases] || '').split(';').map((s) => s.trim()).filter(Boolean),
-          countries: (row[i.countries] || '').split(';').map((s) => s.trim()).filter(Boolean),
-          programs: (row[i.programs] || '').split(';').map((s) => s.trim()).filter(Boolean),
-          sanctions: row[i.sanctions] || '',
-          first_seen: i.first_seen >= 0 ? row[i.first_seen] : undefined,
-          last_seen: i.last_seen >= 0 ? row[i.last_seen] : undefined,
+          id: `ofac-${id}`,
+          schema: schemaFor(row[2]),
+          name,
+          aliases: [...new Set(aliasesById.get(id) ?? [])],
+          countries: [...new Set(countriesById.get(id) ?? [])],
+          programs: parsePrograms(row[3]),
+          sanctions: remarks,
+          wallets: parseWallets(remarks),
         };
         entries.push(entry);
 
         // Index every name + alias under its normalised form so an exact
         // (post-normalisation) match is O(1).
-        const keys = new Set<string>([entry.name, ...entry.aliases].map(normName));
+        const keys = new Set<string>([
+          entry.name,
+          ...entry.aliases,
+          ...entry.wallets.map((wallet) => wallet.address),
+        ].map(normName));
         for (const key of keys) {
           if (!key) continue;
           const list = byNormName.get(key);
@@ -229,9 +303,9 @@ export async function search(
   for (const entry of list.entries) {
     const nameNorm = normName(entry.name);
     if (nameNorm === q) push(exactName, entry);
-    else if (entry.aliases.some((a) => normName(a) === q)) push(exactAlias, entry);
+    else if ([...entry.aliases, ...entry.wallets.map((wallet) => wallet.address)].some((a) => normName(a) === q)) push(exactAlias, entry);
     else if (nameNorm.includes(q)) push(subName, entry);
-    else if (entry.aliases.some((a) => normName(a).includes(q))) push(subAlias, entry);
+    else if ([...entry.aliases, ...entry.wallets.map((wallet) => wallet.address)].some((a) => normName(a).includes(q))) push(subAlias, entry);
     if (seen.size >= limit * 4) break; // hard cap on the scan
   }
 

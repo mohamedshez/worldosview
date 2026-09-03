@@ -3,10 +3,12 @@ import { isRateLimited, getClientIp } from '@/lib/ssrf-guard';
 import { buildDailyBrief } from '@/lib/chainFeeds';
 
 /**
- * OSIRIS — Daily chain-threat brief.
+ * WorldOSView — Daily chain-threat brief.
  *
  * Aggregates on-chain exploits (DefiLlama), crypto/blockchain CVEs (NVD)
- * and newly designated OFAC wallets into one dated digest. Fully keyless.
+ * and the current OFAC-designated wallet snapshot into one digest. The `days`
+ * window applies to exploits and CVEs; OFAC's legacy export has no per-wallet
+ * designation dates.
  * Sections degrade independently and report why via `degraded`.
  */
 

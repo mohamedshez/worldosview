@@ -1,9 +1,7 @@
-name: osiris
+name: worldosview
 services:
   osiris:
     # Builds locally from the Dockerfile so you always run the cloned code.
-    # To use the prebuilt image instead, replace the `build:` block below with
-    # `image: ghcr.io/simplifaisoul/osiris:latest`.
     build:
       context: .
       dockerfile: Dockerfile
@@ -11,7 +9,7 @@ services:
     # Host port is configurable via OSIRIS_PORT in .env (defaults to 3000).
     ports:
       - "${OSIRIS_PORT:-3000}:3000"
-    # Optional API keys / scanner backend — copy .env.template to .env and
+    # Optional API keys / scanner backend — copy .env.example to .env and
     # fill in what you need. Missing file is ignored (keyless feeds still work).
     env_file:
       - path: .env
@@ -21,12 +19,14 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - HOSTNAME=0.0.0.0
+      - INTEL_URL=http://osiris-intel:4000
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    depends_on:
+      - osiris-intel
     restart: unless-stopped
     networks:
       - default
-      - umami_default
 
   osiris-cache:
     image: nginx:alpine
@@ -47,8 +47,8 @@ services:
       context: ./intel
       dockerfile: Dockerfile
     container_name: osiris-intel
-    ports:
-      - "4000:4000"
+    expose:
+      - "4000"
     restart: unless-stopped
     networks:
       - default
@@ -56,22 +56,18 @@ services:
 volumes:
   nginx-cache:
 
-networks:
-  umami_default:
-    external: true
-
 # ── CasaOS app-store metadata (ignored by plain Docker Compose) ──
 x-casaos:
   architectures:
     - amd64
     - arm64
   main: osiris
-  author: simplifaisoul
-  developer: simplifaisoul
+  author: mohamedshez
+  developer: WorldOSView contributors
   category: Network
   description:
     en_us: >-
-      OSIRIS is a production-grade open-source OSINT situational-awareness
+      WorldOSView is a map-first open-source OSINT situational-awareness
       dashboard. It aggregates real-time global intelligence across aviation,
       maritime, CCTV networks, seismic activity, wildfires, news feeds,
       weather, space weather, cyber threats (CVEs) and conflict zones into a
@@ -80,11 +76,11 @@ x-casaos:
   tagline:
     en_us: Real-time global OSINT intelligence dashboard
   title:
-    en_us: OSIRIS
-  icon: https://raw.githubusercontent.com/simplifaisoul/osiris/master/public/casaos-icon.png
-  thumbnail: https://raw.githubusercontent.com/simplifaisoul/osiris/master/public/og-image.png
+    en_us: WorldOSView
+  icon: https://raw.githubusercontent.com/mohamedshez/worldosview/master/public/casaos-icon.png
+  thumbnail: https://raw.githubusercontent.com/mohamedshez/worldosview/master/public/og-image.png
   screenshot_link:
-    - https://raw.githubusercontent.com/simplifaisoul/osiris/master/public/og-image.png
+    - https://raw.githubusercontent.com/mohamedshez/worldosview/master/public/og-image.png
   scheme: http
   hostname: ""
   port_map: "3000"

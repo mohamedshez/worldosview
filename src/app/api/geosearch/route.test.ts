@@ -1,5 +1,22 @@
 import { describe, it, expect } from 'vitest';
-import { classifyKind, normalizePhoton, normalizeNominatim, mergeResults, type GeoResult } from './route';
+import {
+  GET,
+  MAX_QUERY_LENGTH,
+  classifyKind,
+  normalizePhoton,
+  normalizeNominatim,
+  mergeResults,
+  type GeoResult,
+} from './route';
+
+describe('GET input limits', () => {
+  it('rejects oversized search queries before contacting Photon', async () => {
+    const q = 'x'.repeat(MAX_QUERY_LENGTH + 1);
+    const response = await GET(new Request(`http://localhost/api/geosearch?q=${q}`));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ results: [] });
+  });
+});
 
 describe('classifyKind', () => {
   it('separates the kinds the UI gives distinct icons', () => {

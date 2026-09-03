@@ -5,8 +5,8 @@ import { matchExact, type SanctionEntry } from '@/lib/sanctions';
 // WHOIS + Domain Intelligence via RDAP (free, standardized).
 // Cross-checks any registrant / org names returned by RDAP against the
 // OFAC SDN list so a sanctioned registrant surfaces alongside the WHOIS
-// metadata (still keyless — the SDN snapshot is sourced from the open
-// OpenSanctions mirror).
+// metadata (still keyless — the SDN snapshot comes directly from the U.S.
+// Treasury OFAC Sanctions List Service).
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const domain = searchParams.get('domain');

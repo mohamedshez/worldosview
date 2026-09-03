@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { isRateLimited, getClientIp } from '@/lib/ssrf-guard';
 import { search, type Schema } from '@/lib/sanctions';
 
-// Standalone OFAC SDN search (free, no key) backed by the OpenSanctions
-// `us_ofac_sdn` mirror. Substring + alias-aware match, schema-filterable.
+// Standalone OFAC SDN search backed directly by official U.S. Treasury
+// exports. Substring + alias-aware match, schema-filterable.
 
 const ALLOWED_SCHEMAS: Schema[] = [
   'Person',
@@ -53,7 +53,7 @@ export async function GET(req: Request) {
       schema: schema ?? null,
       total: matches.length,
       matches,
-      source: 'OpenSanctions / US OFAC SDN',
+      source: 'U.S. Treasury OFAC Sanctions List Service',
       timestamp: new Date().toISOString(),
     });
   } catch (e) {

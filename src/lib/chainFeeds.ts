@@ -2,12 +2,12 @@ import { allEntries, type SanctionEntry } from '@/lib/sanctions';
 
 /**
  * ═══════════════════════════════════════════════════════════════
- *  OSIRIS — Daily chain-threat brief
+ *  WorldOSView — Daily chain-threat brief
  *
  *  Three independent keyless feeds, each verified against live data:
  *    exploits   DefiLlama /hacks       — dated on-chain incidents + losses
  *    cves       NVD 2.0 keyword+range  — crypto/blockchain vulnerabilities
- *    sanctions  OpenSanctions OFAC SDN — designated wallet addresses
+ *    sanctions  U.S. Treasury OFAC SDN — designated wallet addresses
  *
  *  Sections degrade independently: one dead upstream must never blank the
  *  brief, so every collector resolves to an empty section plus a stated
@@ -188,30 +188,32 @@ function classifyAsset(name: string): SanctionedWallet['asset'] | null {
 }
 
 /**
- * OFAC designates crypto wallets as standalone entries whose *name* is the
- * address itself, so scanning names by address shape is the correct filter.
+ * OFAC's legacy SDN export stores digital-currency addresses inside the
+ * primary entry's remarks. The sanctions module parses those identifiers and
+ * links them back to the designated person or organization.
  */
-async function collectSanctionedWallets(days: number): Promise<{ items: SanctionedWallet[]; degraded: string[] }> {
+async function collectSanctionedWallets(): Promise<{ items: SanctionedWallet[]; degraded: string[] }> {
   try {
     const entries = await allEntries();
-    const cutoff = Date.now() - days * 864e5;
     const items: SanctionedWallet[] = [];
 
     for (const e of entries as SanctionEntry[]) {
-      const asset = classifyAsset(e.name);
-      if (!asset) continue;
-      const seen = e.first_seen ? Date.parse(e.first_seen) : NaN;
-      if (Number.isFinite(seen) && seen < cutoff) continue;
-      items.push({
-        address: e.name,
-        asset,
-        entity: e.aliases[0] || e.sanctions || 'OFAC SDN designation',
-        programs: e.programs,
-        first_seen: e.first_seen ?? null,
-      });
+      for (const wallet of e.wallets) {
+        const asset = classifyAsset(wallet.address) ||
+          (['BTC', 'ETH', 'XMR', 'TRX'].includes(wallet.asset) ? wallet.asset as SanctionedWallet['asset'] : 'OTHER');
+        items.push({
+          address: wallet.address,
+          asset,
+          entity: e.name,
+          programs: e.programs,
+          // The legacy export is a current snapshot and does not carry a
+          // reliable designation date for each digital-currency identifier.
+          first_seen: null,
+        });
+      }
     }
 
-    items.sort((a, b) => (Date.parse(b.first_seen || '') || 0) - (Date.parse(a.first_seen || '') || 0));
+    items.sort((a, b) => a.asset.localeCompare(b.asset) || a.address.localeCompare(b.address));
     return { items, degraded: [] };
   } catch (e) {
     return { items: [], degraded: [`Sanctions list unavailable (${e instanceof Error ? e.message : 'error'})`] };
@@ -232,7 +234,7 @@ export async function buildDailyBrief(days = 30, force = false): Promise<DailyBr
   // connects then time out and whole sections drop out of the brief.
   const ex = await collectExploits(days);
   const cve = await collectCves(days);
-  const sanc = await collectSanctionedWallets(days);
+  const sanc = await collectSanctionedWallets();
 
   const brief: DailyBrief = {
     generated_at: new Date().toISOString(),
@@ -248,7 +250,7 @@ export async function buildDailyBrief(days = 30, force = false): Promise<DailyBr
       sanctioned_wallet_count: sanc.items.length,
     },
     degraded: [...ex.degraded, ...cve.degraded, ...sanc.degraded],
-    sources: ['DefiLlama', 'NVD (NIST)', 'OpenSanctions / US OFAC SDN'],
+    sources: ['DefiLlama', 'NVD (NIST)', 'U.S. Treasury OFAC Sanctions List Service'],
   };
 
   cache = { at: Date.now(), days, brief };

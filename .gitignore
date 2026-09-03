@@ -1,5 +1,6 @@
 # Dependencies
 /node_modules
+/intel/node_modules
 /.pnp
 .pnp.js
 .yarn/install-state.gz
@@ -24,8 +25,8 @@ yarn-debug.log*
 yarn-error.log*
 
 # Local env files
-.env*.local
-.env
+.env*
+!.env.example
 
 # Vercel
 .vercel
@@ -36,6 +37,14 @@ next-env.d.ts
 
 # Scanner backend
 scanner/
+
+# Generated/runtime artifacts
+__pycache__/
+*.py[cod]
+/runs/
+/scratch/
+.devserver*.log
+/artifacts/qa/
 
 # Data files
 threatfox.json

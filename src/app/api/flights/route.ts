@@ -209,6 +209,7 @@ function classifyFlight(f: any) {
     registration: f.r || 'N/A',
     squawk: f.squawk || '',
     airline_code: airlineCode,
+    source_provider: f.source_provider === 'adsb.fi' ? 'adsb.fi' : 'opensky',
     aircraft_category: isHeli ? 'heli' : 'plane',
     category,
     grounded: isGrounded,
@@ -287,10 +288,13 @@ async function getOpenSkyToken(): Promise<string | null> {
   }
 }
 
-function ingestAc(raw: any[], into: any[], seen: Set<string>) {
+function ingestAc(raw: any[], into: any[], seen: Set<string>, provider?: 'adsb.fi' | 'opensky') {
   for (const ac of raw) {
     const hex = (ac.hex || '').toLowerCase().trim();
-    if (hex && !seen.has(hex)) { seen.add(hex); into.push(ac); }
+    if (hex && !seen.has(hex)) {
+      seen.add(hex);
+      into.push(provider ? { ...ac, source_provider: provider } : ac);
+    }
   }
 }
 
@@ -350,7 +354,7 @@ export async function GET() {
       if (milRes.value.ok) {
         try {
           const data = await milRes.value.json();
-          ingestAc(data.ac || [], allRaw, seenHex);
+          ingestAc(data.ac || [], allRaw, seenHex, 'adsb.fi');
         } catch (e) {
           console.warn('[OSIRIS] adsb.fi mil parse error:', e);
         }
@@ -383,6 +387,7 @@ export async function GET() {
               track: s[10],
               squawk: s[14],
               category_os: s[17],
+              source_provider: 'opensky',
             }));
             osSnapshotTime = Date.now();
           }
@@ -396,7 +401,7 @@ export async function GET() {
       }
     }
 
-    ingestAc(osSnapshot, allRaw, seenHex);
+    ingestAc(osSnapshot, allRaw, seenHex, 'opensky');
     const openSkyWorked = osSnapshot.length > 0;
 
     // ── Phase 3: Regional sweep — last resort only ────────────────────────────
@@ -411,7 +416,7 @@ export async function GET() {
       console.warn('[OSIRIS] no OpenSky snapshot — falling back to adsb.fi regional sweep');
 
       for (const r of REGIONS) {
-        ingestAc(await fetchAdsbFiRegion(r.lat, r.lon), allRaw, seenHex);
+        ingestAc(await fetchAdsbFiRegion(r.lat, r.lon), allRaw, seenHex, 'adsb.fi');
         await new Promise(resolve => setTimeout(resolve, ADSBFI_GAP_MS));
       }
 

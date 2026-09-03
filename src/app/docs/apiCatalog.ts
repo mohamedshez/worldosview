@@ -91,7 +91,7 @@ export const API_GROUPS: ApiGroup[] = [
         summary: 'Live ADS-B aircraft, bucketed by class.',
         returns: ['commercial_flights', 'private_flights', 'private_jets', 'military_flights', 'source'],
         notes:
-          'Keyless via adsb.lol. Each bucket is an array; sum them for a total. `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET` are reserved for higher rate limits and are not required.',
+          'Uses OpenSky (optional OAuth2 credentials improve quota) with adsb.fi as the last-resort fallback and military supplement. The adsb.fi feed requires attribution and is limited to personal, non-commercial use; replace or license it for commercial distribution. Each bucket is an array; sum them for a total.',
       },
       {
         path: '/api/satellites',
@@ -267,12 +267,26 @@ export const API_GROUPS: ApiGroup[] = [
         method: 'GET',
         summary: 'Public camera networks, optionally filtered by region or radius.',
         params: [
-          { name: 'region', desc: 'Restrict to a named provider region.', example: 'london' },
+          { name: 'region', desc: 'Restrict to a named provider region, a comma-separated list, or `all`.', example: 'uk' },
           { name: 'lat', desc: 'Latitude for a radius search.', example: '51.5072' },
           { name: 'lng', desc: 'Longitude for a radius search.', example: '-0.1276' },
           { name: 'radius', desc: 'Radius in kilometres. Requires `lat` and `lng`.', example: '25' },
+          { name: 'limit', desc: 'Maximum cameras returned. Defaults to 5000; valid range is 1-7500.', example: '5000' },
         ],
-        returns: ['cameras', 'regions', 'total', 'timestamp'],
+        returns: [
+          'cameras',
+          'total',
+          'returned',
+          'available',
+          'truncated',
+          'limit',
+          'sources',
+          'available_sources',
+          'regions',
+          'timestamp',
+        ],
+        notes:
+          'When capped, cameras are selected deterministically across regions and sources rather than sliced from the first region. `total` remains the returned camera count; `available` reports the pre-cap count and `truncated` says whether any were omitted. Invalid limits return HTTP 400.',
       },
       {
         path: '/api/cctv/stream-status',
@@ -302,6 +316,8 @@ export const API_GROUPS: ApiGroup[] = [
         summary: 'Ports, chokepoints, and vessel positions.',
         returns: ['ports', 'chokepoints', 'ships', 'total_ports', 'total_chokepoints', 'total_ships', 'timestamp'],
         env: ['AIS_API_KEY'],
+        notes:
+          'Ports and chokepoints are always available. Live vessel positions use a long-lived aisstream.io WebSocket and therefore require a persistent Node/Docker process; stateless serverless deployments cannot promise a durable ship stream.',
       },
       {
         path: '/api/arcgis',
@@ -313,13 +329,6 @@ export const API_GROUPS: ApiGroup[] = [
           { name: 'bbox', desc: 'Bounding box filter, `minLng,minLat,maxLng,maxLat`.' },
         ],
         returns: ['…feature collection'],
-      },
-      {
-        path: '/api/proxy-tiles',
-        method: 'GET',
-        summary: 'Same-origin raster tile proxy for basemaps that block cross-origin reads.',
-        params: [{ name: 'url', required: true, desc: 'Upstream tile URL.' }],
-        returns: ['…binary tile'],
       },
       {
         path: '/api/geo',
@@ -467,7 +476,7 @@ export const API_GROUPS: ApiGroup[] = [
       {
         path: '/api/osint/sanctions',
         method: 'GET',
-        summary: 'Searches the OpenSanctions mirror of the US OFAC SDN list.',
+        summary: 'Searches the official U.S. Treasury OFAC SDN exports, including aliases and address countries.',
         params: [
           { name: 'query', required: true, desc: 'Name of a person, organisation, or vessel.' },
           { name: 'schema', desc: 'Entity type filter.', example: 'Person | Organization | Vessel' },
@@ -503,7 +512,7 @@ export const API_GROUPS: ApiGroup[] = [
       {
         path: '/api/scanner',
         method: 'GET',
-        summary: 'Runs a scan against a target via the OSIRIS scanner backend.',
+        summary: 'Runs an authorized scan against a target through the optional external scanner backend.',
         params: [
           {
             name: 'type',
@@ -534,6 +543,8 @@ export const API_GROUPS: ApiGroup[] = [
           { name: 'type', required: true, desc: 'Entity type, which selects the expansion strategy.' },
         ],
         returns: ['…nodes and edges'],
+        env: ['INTEL_URL'],
+        notes: 'Optional service. Returns 503 with `INTEL_NOT_CONFIGURED` when this deployment has no intelligence-layer URL.',
       },
     ],
   },

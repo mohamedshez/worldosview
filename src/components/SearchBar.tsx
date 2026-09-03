@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { Search, X, MapPin, Navigation, Building2, Globe2, Landmark } from 'lucide-react';
 
 /* ═══════════════════════════════════════════════════════════════
-   OSIRIS — Enhanced Search / Locate Bar
+   WorldOSView — Enhanced Search / Locate Bar
    Street-level geocoding with intelligent zoom levels
    Ctrl+F / Cmd+F keyboard shortcut support
    ═══════════════════════════════════════════════════════════════ */
@@ -13,10 +13,18 @@ interface SearchResult {
   label: string;
   lat: number;
   lng: number;
-  type: string;          // nominatim type (e.g. 'house', 'road', 'city')
-  importance: number;    // nominatim importance score
-  category: string;      // nominatim class (e.g. 'place', 'highway', 'building')
+  type: string;          // normalized kind (e.g. 'address', 'street', 'city')
+  importance: number;    // reserved for future result ranking
+  category: string;      // normalized icon/zoom category
   zoomLevel: number;     // computed ideal zoom
+}
+
+interface GeoSearchApiResult {
+  name: string;
+  context?: string;
+  lat: number;
+  lng: number;
+  kind?: string;
 }
 
 interface SearchBarProps {
@@ -94,7 +102,13 @@ export default function SearchBar({ onLocate, alwaysExpanded = false }: SearchBa
   const [selectedIdx, setSelectedIdx] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    abortRef.current?.abort();
+  }, []);
 
   // Focus input when opened
   useEffect(() => {
@@ -144,6 +158,9 @@ export default function SearchBar({ onLocate, alwaysExpanded = false }: SearchBa
   const handleSearch = useCallback(async (q: string) => {
     setValue(q);
     setSelectedIdx(-1);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    abortRef.current?.abort();
+    setLoading(false);
 
     // Direct coordinate input
     const coords = parseCoords(q);
@@ -159,32 +176,39 @@ export default function SearchBar({ onLocate, alwaysExpanded = false }: SearchBa
       return;
     }
 
-    if (timerRef.current) clearTimeout(timerRef.current);
     if (q.trim().length < 2) { setResults([]); return; }
 
     timerRef.current = setTimeout(async () => {
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
       setLoading(true);
       try {
-        // Use addressdetails=1 for better type detection and limit=8 for more results
+        // The app route uses a cached autocomplete provider. Public Nominatim
+        // explicitly forbids client-side autocomplete, so the browser never
+        // contacts it directly.
         const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=8&addressdetails=1&extratags=1`,
-          { headers: { 'Accept-Language': 'en', 'User-Agent': 'OSIRIS-Intelligence-Platform/1.0' } }
+          `/api/geosearch?q=${encodeURIComponent(q)}`,
+          { signal: ctrl.signal },
         );
-        const data = await res.json();
-        setResults(data.map((r: any) => {
-          const zoom = getZoomForType(r.type, r.class, r.boundingbox);
+        if (!res.ok) throw new Error(`Search returned ${res.status}`);
+        const data = await res.json() as { results?: GeoSearchApiResult[] };
+        if (ctrl.signal.aborted) return;
+        setResults((data.results || []).map((r) => {
+          const kind = r.kind || 'place';
           return {
-            label: r.display_name,
-            lat: parseFloat(r.lat),
-            lng: parseFloat(r.lon),
-            type: r.type || 'unknown',
-            importance: r.importance || 0,
-            category: r.class || 'unknown',
-            zoomLevel: zoom,
+            label: [r.name, r.context].filter(Boolean).join(', '),
+            lat: r.lat,
+            lng: r.lng,
+            type: kind,
+            importance: 0,
+            category: kind,
+            zoomLevel: getZoomForType(kind, kind),
           };
         }));
-      } catch { setResults([]); }
-      setLoading(false);
+      } catch {
+        if (!ctrl.signal.aborted) setResults([]);
+      }
+      if (!ctrl.signal.aborted) setLoading(false);
     }, 300);
   }, []);
 

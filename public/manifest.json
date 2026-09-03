@@ -1,31 +1,17 @@
 {
-  "name": "OSIRIS — Global Intelligence Platform",
-  "short_name": "OSIRIS",
-  "description": "Real-time global OSINT intelligence dashboard. Track 10K+ aircraft, 2K satellites, worldwide CCTV, earthquakes, wildfires, nuclear facilities, and more.",
-  "start_url": "/",
+  "id": "/",
+  "name": "WorldOSView — Global Intelligence",
+  "short_name": "WorldOSView",
+  "description": "A fast, map-first workspace for live open-source intelligence signals.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#06060C",
-  "theme_color": "#D4AF37",
-  "orientation": "landscape-primary",
-  "categories": ["security", "intelligence", "analytics", "news"],
+  "background_color": "#06060c",
+  "theme_color": "#d4af37",
+  "orientation": "any",
   "icons": [
-    {
-      "src": "/favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "/osiris-icon.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
-    }
+    { "src": "/worldosview-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/worldosview-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/worldosview-icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
