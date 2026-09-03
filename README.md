@@ -41,7 +41,7 @@ The deterministic release gates are tests, type checking, the production build, 
 
 ## Deployment
 
-The web application can be deployed as one Next.js project on Vercel. Set `NEXT_PUBLIC_SITE_URL` to the final canonical URL. Optional long-running scanner, ASTRA, ontology, and live AIS ship-stream services need a persistent Node/Docker runtime and are not silently enabled by the web deployment. A serverless Vercel preview still serves the maritime ports and chokepoints, but it must not be treated as a reliable live-vessel receiver.
+The web application is prepared for the dedicated Vercel project at `https://osint.shez.app`. Set `NEXT_PUBLIC_SITE_URL=https://osint.shez.app` in Vercel for production, preview, and development so metadata, links, sitemap entries, and sharing remain canonical. Optional long-running scanner, ASTRA, ontology, and live AIS ship-stream services need a persistent Node/Docker runtime and are not silently enabled by the web deployment. A serverless Vercel preview still serves the maritime ports and chokepoints, but it must not be treated as a reliable live-vessel receiver.
 
 ## Mobile strategy
 
