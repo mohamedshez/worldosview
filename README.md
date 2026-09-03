@@ -53,4 +53,4 @@ Use WorldOSView only with lawful public data and on infrastructure you own or ar
 
 ## Attribution and license
 
-WorldOSView is derived from [simplifaisoul/osiris](https://github.com/simplifaisoul/osiris), originally created by simplifaisoul. The upstream MIT copyright and permission notice are preserved in [LICENSE](LICENSE). Additional source and service notices are in [NOTICE.md](NOTICE.md).
+WorldOSView is derived from simplifaisoul. The upstream MIT copyright and permission notice is preserved in [LICENSE](LICENSE). Additional source and service notices are in [NOTICE.md](NOTICE.md).
