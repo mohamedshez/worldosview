@@ -1,11 +1,25 @@
 import type { NextConfig } from "next";
 
+const publicMobileApiCorsHeaders = [
+  { key: 'Access-Control-Allow-Origin', value: '*' },
+  { key: 'Access-Control-Allow-Methods', value: 'GET, OPTIONS' },
+  { key: 'Access-Control-Allow-Headers', value: 'Accept, Content-Type' },
+];
+
+const publicMobileApiRoutes = [
+  '/api/health',
+  '/api/earthquakes',
+  '/api/fires',
+  '/api/geosearch',
+  '/api/region-dossier',
+];
+
 const nextConfig: NextConfig = {
   // Vercel supplies its own deployment adapter; keep standalone output for
   // Docker and other self-hosted builds only.
   output: process.env.VERCEL ? undefined : 'standalone',
   serverExternalPackages: ['ws'],
-  transpilePackages: ['react-map-gl', 'mapbox-gl', 'maplibre-gl'],
+  transpilePackages: ['react-map-gl', 'mapbox-gl'],
   // Type errors block the build again. They were suppressed while 17 stood
   // unfixed; those are cleared, so the gate can do its job — the AstraPanel
   // crash (createPortal used without an import) shipped precisely because
@@ -40,6 +54,10 @@ const nextConfig: NextConfig = {
     ].join('; ');
 
     return [
+      ...publicMobileApiRoutes.map((source) => ({
+        source,
+        headers: publicMobileApiCorsHeaders,
+      })),
       {
         source: '/(.*)',
         headers: [

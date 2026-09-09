@@ -1,0 +1,69 @@
+{
+  "expo": {
+    "name": "WorldOSView",
+    "slug": "worldosview",
+    "description": "A fast, map-first open-source intelligence workspace for mobile devices.",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/images/worldosview-icon.png",
+    "scheme": "worldosview",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "app.shez.worldosview",
+      "buildNumber": "1",
+      "supportsTablet": true,
+      "icon": "./assets/images/worldosview-icon-ios.png"
+    },
+    "android": {
+      "package": "app.shez.worldosview",
+      "versionCode": 1,
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#05080d",
+        "foregroundImage": "./assets/images/worldosview-adaptive.png"
+      },
+      "predictiveBackGestureEnabled": true
+    },
+    "web": {
+      "output": "static",
+      "favicon": "./assets/images/worldosview-icon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#05080d",
+          "image": "./assets/images/worldosview-splash.png",
+          "imageWidth": 180,
+          "resizeMode": "contain"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow WorldOSView to use your location while the app is open to center the map and run nearby searches.",
+          "locationAlwaysPermission": false,
+          "locationAlwaysAndWhenInUsePermission": false,
+          "motionUsagePermission": false,
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false,
+          "isAndroidMotionActivityEnabled": false
+        }
+      ],
+      "@maplibre/maplibre-react-native",
+      "expo-sharing",
+      "expo-sqlite"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    }
+  }
+}

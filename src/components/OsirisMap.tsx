@@ -1,8 +1,8 @@
-import { buildGeometry, closeRing, drawReducer, initialDrawState, measure, type DrawAction, type DrawMode, type DrawProgress, type DrawResult, type DrawState } from '@/lib/draw';
 'use client';
 
 import { useEffect, useRef, useState, useCallback, memo } from 'react';
-import maplibregl from 'maplibre-gl';
+import * as maplibregl from 'maplibre-gl';
+import { buildGeometry, closeRing, drawReducer, initialDrawState, measure, type DrawAction, type DrawMode, type DrawProgress, type DrawResult, type DrawState } from '@/lib/draw';
 import { createSatelliteLayer, parseColor, type SatPoint } from '@/lib/satellite-layer';
 import { MAP_DEFAULTS, MAP_PALETTE_KEYS, readMapPalette, satColorFor, type MapPalette } from '@/lib/map-palette';
 import { STYLE_EVENT } from '@/lib/style-tokens';
@@ -24,6 +24,8 @@ interface SatelliteRow {
   noradId?: string;
 }
 import 'maplibre-gl/dist/maplibre-gl.css';
+
+maplibregl.setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
 
 interface OsirisMapProps {
   data: any;
@@ -241,14 +243,12 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       maxPitch: 85,
     };
 
-    // MapLibre asks for a high-performance WebGL2 context and throws outright if it
-    // cannot get one. Some machines refuse that exact request while still granting a
-    // plainer context — a blocklisted discrete GPU, a driver Chrome only trusts for
-    // WebGL1 — so walk down to weaker requests before giving up.
+    // MapLibre 6 requires WebGL2. Some machines reject the default high-performance
+    // preference while accepting a lower-power WebGL2 context, so retry once with
+    // conservative attributes before surfacing the renderer failure.
     const attributeFallbacks: maplibregl.MapOptions['canvasContextAttributes'][] = [
       undefined,
       { powerPreference: 'low-power', failIfMajorPerformanceCaveat: false },
-      { contextType: 'webgl', powerPreference: 'low-power', failIfMajorPerformanceCaveat: false },
     ];
 
     let map: maplibregl.Map | undefined;
@@ -268,12 +268,11 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     if (!map) return;
 
     // OpenFreeMap's dark style currently asks for `circle-11` while its sprite
-    // atlas exposes `circle_11`. Supplying the tiny fallback on demand keeps
-    // the style warning-free without copying or mutating the hosted style.
-    const onStyleImageMissing = (event: { id: string }) => {
-      if (event.id === 'circle-11') createDot(map, event.id, '#7b7b78', 11);
-    };
-    map.on('styleimagemissing', onStyleImageMissing);
+    // atlas exposes `circle_11`. Resolve the tiny fallback before MapLibre emits
+    // a missing-style-image warning.
+    map.setMissingStyleImageResolver((id) => {
+      if (id === 'circle-11') createDot(map, id, '#7b7b78', 11);
+    });
 
     map.on('load', () => {
       mapRef.current = map;

@@ -1,0 +1,170 @@
+import * as Haptics from 'expo-haptics';
+import * as Location from 'expo-location';
+import { Flame, LocateFixed, RefreshCw, Waves, X } from 'lucide-react-native';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { BrandMark } from '@/components/brand-mark';
+import { IntelCard } from '@/components/intel-card';
+import { IntelMap } from '@/components/intel-map';
+import { LayerChip } from '@/components/layer-chip';
+import { StatusBanner } from '@/components/status-banner';
+import { useConnectivity, useIntelData } from '@/hooks/use-intel-data';
+import { useIntelStore } from '@/store/intel-store';
+import { palette, radius, shadow, spacing, type } from '@/theme/tokens';
+import type { IntelEvent } from '@/types/intel';
+
+export default function MapScreen() {
+  const { width } = useWindowDimensions();
+  const tablet = width >= 760;
+  const { earthquakes, fires, events, isLoading, isFetching, isCached, error, refetch } = useIntelData();
+  const { online } = useConnectivity();
+  const layers = useIntelStore((state) => state.layers);
+  const setLayer = useIntelStore((state) => state.setLayer);
+  const focus = useIntelStore((state) => state.mapFocus);
+  const focusMap = useIntelStore((state) => state.focusMap);
+  const [selected, setSelected] = useState<IntelEvent | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+
+  const toggle = async (key: 'earthquakes' | 'fires') => {
+    await Haptics.selectionAsync();
+    await setLayer(key, !layers[key]);
+  };
+
+  const locate = async () => {
+    if (isLocating) return;
+    setIsLocating(true);
+    try {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      setLocationError(null);
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) {
+        setLocationError('Location access is off. Enable it in device settings to center the map.');
+        return;
+      }
+      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      await setLayer('location', true);
+      focusMap({ lat: position.coords.latitude, lng: position.coords.longitude, label: 'Current location' });
+    } catch {
+      setLocationError('Unable to get your location right now. Check device location services and try again.');
+    } finally {
+      setIsLocating(false);
+    }
+  };
+
+  return (
+    <View role="main" style={styles.root}>
+      <IntelMap
+        events={events}
+        showEarthquakes={layers.earthquakes}
+        showFires={layers.fires}
+        showLocation={layers.location}
+        focus={focus}
+        onSelect={(event) => {
+          Haptics.selectionAsync();
+          setSelected(event);
+        }}
+      />
+
+      <SafeAreaView edges={['top', 'left', 'right']} pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+        <View
+          style={[
+            styles.topBar,
+            tablet && styles.topBarTablet,
+            tablet && { width: Math.min(width - 48, 1080) },
+          ]}>
+          <BrandMark />
+          <View style={styles.liveGroup}>
+            <View style={[styles.liveDot, !online && styles.offlineDot]} />
+            <Text style={styles.liveText}>{online ? 'LIVE' : 'OFFLINE'}</Text>
+            <Pressable
+              accessibilityLabel="Refresh intelligence"
+              accessibilityRole="button"
+              accessibilityState={{ busy: isFetching, disabled: isFetching }}
+              disabled={isFetching}
+              hitSlop={3}
+              onPress={async () => {
+                await Haptics.selectionAsync();
+                await refetch();
+              }}
+              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
+              {isFetching ? <ActivityIndicator color={palette.gold} size="small" /> : <RefreshCw color={palette.text} size={17} />}
+            </Pressable>
+          </View>
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={[styles.layers, tablet && styles.layersTablet]}>
+          <LayerChip label="Earthquakes" count={earthquakes.data?.data.total ?? 0} active={layers.earthquakes} color={palette.cyan} icon={Waves} onPress={() => toggle('earthquakes')} />
+          <LayerChip label="Thermal" count={fires.data?.data.total ?? 0} active={layers.fires} color={palette.fire} icon={Flame} onPress={() => toggle('fires')} />
+        </ScrollView>
+
+        <View pointerEvents="box-none" style={styles.statusWrap}>
+          <StatusBanner offline={!online} cached={isCached} error={locationError || error?.message} />
+        </View>
+
+        <Pressable
+          accessibilityLabel={isLocating ? 'Getting current location' : 'Center on my location'}
+          accessibilityRole="button"
+          accessibilityState={{ busy: isLocating, disabled: isLocating, selected: layers.location }}
+          disabled={isLocating}
+          onPress={locate}
+          style={({ pressed }) => [styles.locate, layers.location && styles.locateActive, pressed && styles.pressed]}>
+          {isLocating
+            ? <ActivityIndicator color={layers.location ? palette.ink : palette.gold} size="small" />
+            : <LocateFixed color={layers.location ? palette.ink : palette.gold} size={21} />}
+        </Pressable>
+
+        {isLoading && events.length === 0 && (
+          <View style={styles.loadingCard}>
+            <ActivityIndicator color={palette.cyan} />
+            <Text style={styles.loadingText}>Acquiring public signals…</Text>
+          </View>
+        )}
+
+        {selected && (
+          <View style={[styles.selection, tablet && styles.selectionTablet]}>
+            <Pressable accessibilityLabel="Close details" accessibilityRole="button" onPress={() => setSelected(null)} style={styles.close}>
+              <X color={palette.textMuted} size={17} />
+            </Pressable>
+            <IntelCard event={selected} />
+          </View>
+        )}
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: palette.ink },
+  topBar: { marginHorizontal: spacing.md, marginTop: spacing.sm, height: 58, borderRadius: radius.lg, borderWidth: 1, borderColor: palette.line, backgroundColor: 'rgba(8,19,33,0.94)', paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', ...shadow },
+  topBarTablet: { alignSelf: 'center' },
+  liveGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: palette.success },
+  offlineDot: { backgroundColor: palette.textMuted },
+  liveText: { color: palette.textMuted, fontFamily: type.mono, fontSize: 9, letterSpacing: 1 },
+  iconButton: { width: 38, height: 38, marginLeft: 4, borderRadius: radius.md, borderWidth: 1, borderColor: palette.line, alignItems: 'center', justifyContent: 'center' },
+  layers: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, gap: spacing.sm },
+  layersTablet: { paddingLeft: 36 },
+  statusWrap: { position: 'absolute', top: 126, left: spacing.md, right: spacing.md, maxWidth: 430 },
+  locate: { position: 'absolute', right: spacing.md, bottom: 24, width: 48, height: 48, borderRadius: radius.pill, borderWidth: 1, borderColor: 'rgba(245,185,66,.45)', backgroundColor: 'rgba(8,19,33,.96)', alignItems: 'center', justifyContent: 'center', ...shadow },
+  locateActive: { backgroundColor: palette.gold },
+  selection: { position: 'absolute', left: spacing.md, right: 74, bottom: 20, ...shadow },
+  selectionTablet: { right: undefined, width: 430, left: 36 },
+  close: { position: 'absolute', zIndex: 2, right: -8, top: -20, width: 44, height: 44, borderRadius: radius.pill, borderWidth: 1, borderColor: palette.lineStrong, backgroundColor: palette.navy, alignItems: 'center', justifyContent: 'center', ...shadow },
+  loadingCard: { position: 'absolute', top: '46%', alignSelf: 'center', borderRadius: radius.pill, paddingHorizontal: spacing.lg, height: 44, backgroundColor: palette.scrim, flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+  loadingText: { color: palette.text, fontFamily: type.sans, fontSize: 12, fontWeight: '600' },
+  pressed: { opacity: 0.7, transform: [{ scale: 0.97 }] },
+});

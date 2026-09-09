@@ -1,0 +1,84 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Tabs } from 'expo-router';
+import Head from 'expo-router/head';
+import { StatusBar } from 'expo-status-bar';
+import { Bookmark, Map, Newspaper, Search, Settings } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+
+import { useIntelStore } from '@/store/intel-store';
+import { palette, type } from '@/theme/tokens';
+
+function StoreBootstrap({ children }: { children: React.ReactNode }) {
+  const hydrate = useIntelStore((state) => state.hydrate);
+  const hydrated = useIntelStore((state) => state.hydrated);
+
+  useEffect(() => {
+    hydrate().catch(() => {
+      // The online experience remains usable if local persistence is unavailable.
+    });
+  }, [hydrate]);
+
+  if (!hydrated) {
+    return (
+      <View style={styles.boot}>
+        <ActivityIndicator color={palette.gold} size="large" />
+      </View>
+    );
+  }
+  return children;
+}
+
+export default function RootLayout() {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: { retry: 1, refetchOnWindowFocus: false },
+        },
+      }),
+  );
+
+  return (
+    <GestureHandlerRootView style={styles.root}>
+      <QueryClientProvider client={queryClient}>
+        <Head>
+          <title>WorldOSView Mobile</title>
+          <meta
+            name="description"
+            content="WorldOSView mobile open-source intelligence workspace"
+          />
+        </Head>
+        <StoreBootstrap>
+          <StatusBar style="light" />
+          <Tabs
+            screenOptions={{
+              headerShown: false,
+              sceneStyle: { backgroundColor: palette.ink },
+              tabBarActiveTintColor: palette.gold,
+              tabBarInactiveTintColor: palette.textMuted,
+              tabBarLabelStyle: styles.tabLabel,
+              tabBarStyle: styles.tabBar,
+              tabBarItemStyle: styles.tabItem,
+              tabBarHideOnKeyboard: true,
+            }}>
+            <Tabs.Screen name="index" options={{ title: 'Map', tabBarIcon: ({ color, size }) => <Map color={color} size={size} /> }} />
+            <Tabs.Screen name="feed" options={{ title: 'Feed', tabBarIcon: ({ color, size }) => <Newspaper color={color} size={size} /> }} />
+            <Tabs.Screen name="search" options={{ title: 'Search', tabBarIcon: ({ color, size }) => <Search color={color} size={size} /> }} />
+            <Tabs.Screen name="saved" options={{ title: 'Saved', tabBarIcon: ({ color, size }) => <Bookmark color={color} size={size} /> }} />
+            <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: ({ color, size }) => <Settings color={color} size={size} /> }} />
+          </Tabs>
+        </StoreBootstrap>
+      </QueryClientProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: palette.ink },
+  boot: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.ink },
+  tabBar: { height: 68, paddingTop: 7, paddingBottom: 7, backgroundColor: palette.navy, borderTopColor: palette.line, borderTopWidth: StyleSheet.hairlineWidth },
+  tabItem: { paddingVertical: 2 },
+  tabLabel: { fontFamily: type.sans, fontSize: 10, fontWeight: '700' },
+});

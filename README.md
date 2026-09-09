@@ -45,7 +45,7 @@ The web application is prepared for the dedicated Vercel project at `https://osi
 
 ## Mobile strategy
 
-The PWA is the first mobile release: it uses the same UI on phone, tablet, and desktop and can be installed from supported browsers. Native Android and iOS packaging follows after the deployed API surface and store-safe feature set are verified. Active network scanning must be ownership-gated or omitted from public store builds. The default adsb.fi fallback is limited to personal, non-commercial use and must be replaced or licensed before a commercial or public-store release.
+The responsive PWA remains available on phone, tablet, and desktop. A separate Expo native client now lives in [`apps/mobile`](apps/mobile) for Android, iPhone, and iPad, with the same public API and its own mobile navigation, offline cache, saved intelligence, search, region dossiers, and MapLibre map experience. See the [mobile README](apps/mobile/README.md) for development-client setup, automated checks, credential-free test artifacts, and the credentials still required for store-signed releases. Active network scanning remains ownership-gated or omitted from public store builds. The default adsb.fi fallback is limited to personal, non-commercial use and must be replaced or licensed before a commercial or public-store release.
 
 ## Responsible use
 

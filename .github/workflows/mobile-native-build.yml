@@ -1,0 +1,121 @@
+name: Build native test artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Native platform to build
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - android
+          - ios
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-native-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CI: "true"
+  EXPO_NO_GIT_STATUS: "1"
+  EXPO_PUBLIC_API_BASE_URL: https://osint.shez.app
+
+jobs:
+  android:
+    name: Android test APKs
+    if: ${{ inputs.target == 'all' || inputs.target == 'android' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --clean --no-install
+      - name: Build development and release-test APKs
+        run: |
+          chmod +x android/gradlew
+          ./android/gradlew -p android assembleDebug assembleRelease --no-daemon
+      - name: Upload Android development APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: worldosview-android-development-${{ github.run_number }}
+          path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Android release-test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: worldosview-android-release-test-${{ github.run_number }}
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS Simulator app
+    if: ${{ inputs.target == 'all' || inputs.target == 'ios' }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Generate iOS project
+        run: npx expo prebuild --platform ios --clean --no-install
+      - name: Install iOS pods
+        working-directory: apps/mobile/ios
+        run: pod install
+      - name: Build unsigned iOS Simulator app
+        run: >-
+          xcodebuild
+          -workspace ios/WorldOSView.xcworkspace
+          -scheme WorldOSView
+          -configuration Release
+          -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath ios/build
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          COMPILER_INDEX_STORE_ENABLE=NO
+          build
+      - name: Archive iOS Simulator app
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          apps=(ios/build/Build/Products/Release-iphonesimulator/*.app)
+          test "${#apps[@]}" -eq 1
+          app_path="${apps[0]}"
+          ditto -c -k --sequesterRsrc --keepParent "$app_path" WorldOSView-iOS-Simulator.app.zip
+      - name: Upload iOS Simulator archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: worldosview-ios-simulator-${{ github.run_number }}
+          path: apps/mobile/WorldOSView-iOS-Simulator.app.zip
+          if-no-files-found: error
+          retention-days: 14
