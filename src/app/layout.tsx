@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Analytics } from '@vercel/analytics/next';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import PwaRegister from '@/components/PwaRegister';
 import { getSiteUrl } from '@/lib/site-url';
@@ -200,6 +201,7 @@ export default function RootLayout({
         <ErrorBoundary name="WorldOSView Core">
           {children}
         </ErrorBoundary>
+        <Analytics />
       </body>
     </html>
   );
