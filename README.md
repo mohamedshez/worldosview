@@ -1,4 +1,47 @@
+<div align="center">
+
+<a href="https://osint.shez.app"><img src="public/og-image.png" alt="WorldOSView: global open-source intelligence. Live signals, one clear view." width="100%"></a>
+
 # WorldOSView
+
+**Planes, ships, storms, earthquakes and news, on one live map.**
+
+![Next.js 16](https://img.shields.io/badge/Next.js-16-b8922a?style=for-the-badge&labelColor=0b0a08&logo=nextdotjs&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-b8922a?style=for-the-badge&labelColor=0b0a08&logo=react&logoColor=white)
+![TypeScript 5](https://img.shields.io/badge/TypeScript-5-b8922a?style=for-the-badge&labelColor=0b0a08&logo=typescript&logoColor=white)
+![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4-b8922a?style=for-the-badge&labelColor=0b0a08&logo=tailwindcss&logoColor=white)
+![MapLibre 6](https://img.shields.io/badge/MapLibre-6-b8922a?style=for-the-badge&labelColor=0b0a08&logo=maplibre&logoColor=white)
+![Expo 57](https://img.shields.io/badge/Expo-57-b8922a?style=for-the-badge&labelColor=0b0a08&logo=expo&logoColor=white)
+![Node 22](https://img.shields.io/badge/Node-22-b8922a?style=for-the-badge&labelColor=0b0a08&logo=nodedotjs&logoColor=white)
+![License MIT](https://img.shields.io/badge/License-MIT-b8922a?style=for-the-badge&labelColor=0b0a08)
+
+**[Open the map](https://osint.shez.app)** · [API docs](https://osint.shez.app/docs) · [Mobile app](apps/mobile/README.md) · [Docker](DOCKER.md) · [Security](SECURITY.md)
+
+</div>
+
+| 🛰️ Sky | 🌊 Sea and earth | 🌐 Networks | 📰 People |
+| --- | --- | --- | --- |
+| Flights | Ports and shipping | Internet outages | Live news |
+| Satellites | Earthquakes | Cyber threats | Conflicts and front lines |
+| Space weather | Fires | Malware | Markets |
+| Weather radar | Air quality | Sanctions lookups | Public cameras |
+
+Some layers need a free key or a separate service. The map and the core public feeds don't.
+
+> [!NOTE]
+> WorldOSView is built on [OSIRIS](https://github.com/simplifaisoul/osiris) by simplifaisoul, under the MIT licence. This version adds its own identity, an installable web app, a phone layout, privacy-safe defaults, and Android, iPhone and iPad apps. It is not an official OSIRIS service.
+
+```mermaid
+flowchart LR
+    P["Public data feeds"] --> A["Next.js API routes"]
+    O["Optional services<br/>scanner, AI, live ships"] -.-> A
+    A --> W["Web app<br/>phone, tablet, desktop"]
+    A --> M["Expo app<br/>Android, iPhone, iPad"]
+```
+
+On macOS or Linux, use `cp` instead of `copy` in the steps below.
+
+---
 
 WorldOSView is a fast, map-first open-source intelligence workspace for live aviation, maritime, weather, seismic, infrastructure, news, and cyber-risk signals. Its dark glass HUD keeps the interaction model of the OSIRIS project while adding a distinct identity, privacy-safe defaults, an installable PWA shell, and a phone-friendly five-action navigation bar.
 
