@@ -1,14 +1,22 @@
 import type { IntelEvent, SavedIntel } from '@/types/intel';
 
+// Hermes, the native JavaScript engine, has no Intl.RelativeTimeFormat.
+function relativeUnit(value: number, unit: 'minute' | 'hour' | 'day') {
+  if (unit === 'day' && value === -1) return 'yesterday';
+  if (unit === 'day' && value === 1) return 'tomorrow';
+  const amount = Math.abs(value);
+  const label = `${amount} ${unit}${amount === 1 ? '' : 's'}`;
+  return value < 0 ? `${label} ago` : `in ${label}`;
+}
+
 export function relativeTime(timestamp: number) {
   const seconds = Math.round((timestamp - Date.now()) / 1000);
-  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-  if (Math.abs(seconds) < 60) return formatter.format(seconds, 'second');
+  if (Math.abs(seconds) < 60) return 'just now';
   const minutes = Math.round(seconds / 60);
-  if (Math.abs(minutes) < 60) return formatter.format(minutes, 'minute');
+  if (Math.abs(minutes) < 60) return relativeUnit(minutes, 'minute');
   const hours = Math.round(minutes / 60);
-  if (Math.abs(hours) < 24) return formatter.format(hours, 'hour');
-  return formatter.format(Math.round(hours / 24), 'day');
+  if (Math.abs(hours) < 24) return relativeUnit(hours, 'hour');
+  return relativeUnit(Math.round(hours / 24), 'day');
 }
 
 export function coordinates(lat: number, lng: number) {
