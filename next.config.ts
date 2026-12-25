@@ -27,11 +27,9 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: false,
   },
-  images: {
-    remotePatterns: [
-      { protocol: 'https', hostname: '**' },
-    ],
-  },
+  // No images.remotePatterns: next/image only serves files from /public. Remote
+  // pictures (camera frames, thumbnails) use plain <img>. If one ever needs the
+  // optimiser, list its exact host rather than a wildcard.
   async headers() {
     const devEval = process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : '';
     const contentSecurityPolicy = [
