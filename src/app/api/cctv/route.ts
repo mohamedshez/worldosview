@@ -634,7 +634,7 @@ const REGION_FETCHERS: Record<string, RegionFetcher> = Object.fromEntries(
  * fetching lands in time for the next request rather than being thrown away —
  * this drops a slow region from the current response, not from the map.
  */
-const REGION_BUDGET_MS = 2_500;
+const REGION_BUDGET_MS = 700;
 
 function withBudget(region: string, fetcher: RegionFetcher, onLate: () => void): ReturnType<RegionFetcher> {
   let timer: ReturnType<typeof setTimeout>;

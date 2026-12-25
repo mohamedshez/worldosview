@@ -2,6 +2,7 @@
 import { NextResponse } from 'next/server';
 import { stealthFetch } from '@/lib/stealthFetch';
 import { cached } from '@/lib/cacheHeaders';
+import { LATE, withinBudget } from '@/lib/budget';
 import { sharedJson } from '@/lib/sharedCache';
 
 export const maxDuration = 60;
@@ -227,6 +228,9 @@ let lastFetchTime = 0;
 // was what got the VPS IP rate-limited on the anonymous pool.
 const CACHE_TTL = 90000;
 
+/** A provider that needs longer joins the next answer instead of delaying this one. */
+const PROVIDER_BUDGET_MS = 800;
+
 // OpenSky's budget is per day, not per request, so it needs its own interval
 // separate from the response cache above. Authenticated it is 4000 credits/day
 // and an unbounded /states/all costs 4, which is the 90s the TTL was built for.
@@ -251,7 +255,7 @@ const NO_SNAPSHOT: OpenSkySnapshot = { aircraft: [], time: 0 };
 const OPENSKY_MAX_AGE = 30 * 60 * 1000;
 
 let lastGoodOpenSky = NO_SNAPSHOT;
-let fetchPromise: Promise<{ total: number }> | null = null;
+let fetchPromise: Promise<{ total: number; partial: boolean }> | null = null;
 
 // OpenSky OAuth2 — optional but recommended for VPS deployments.
 // Without keys: anonymous, works fine on residential IPs. VPS IPs can
@@ -374,7 +378,8 @@ function startRegionalSweep() {
 }
 
 /** A sparse map is a provider problem: cache it only long enough to recover. */
-const flightCache = (data: { total: number }) => cached(data.total < 100 ? 'thin' : 'positions');
+const flightCache = (data: { total: number; partial?: boolean }) =>
+  cached(data.partial || data.total < 100 ? 'thin' : 'positions');
 
 function ingestAc(raw: any[], into: any[], seen: Set<string>, provider?: 'adsb.fi' | 'opensky') {
   for (const ac of raw) {
@@ -384,6 +389,15 @@ function ingestAc(raw: any[], into: any[], seen: Set<string>, provider?: 'adsb.f
       into.push(provider ? { ...ac, source_provider: provider } : ac);
     }
   }
+}
+
+async function fetchMilitary(): Promise<unknown[]> {
+  const res = await stealthFetch(`${ADSBFI_BASE}/mil`, { signal: AbortSignal.timeout(4000) });
+  if (!res.ok) {
+    await res.body?.cancel(); // frees the connection
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()).ac || [];
 }
 
 export async function GET() {
@@ -415,27 +429,19 @@ export async function GET() {
     // status and is always current, so military traffic stays live even while an
     // anonymous OpenSky snapshot is waiting out its interval.
     const [milRes, osRes] = await Promise.allSettled([
-      stealthFetch(`${ADSBFI_BASE}/mil`, { signal: AbortSignal.timeout(4000) }),
-      openSkySnapshot(),
+      withinBudget(fetchMilitary(), PROVIDER_BUDGET_MS),
+      withinBudget(openSkySnapshot(), PROVIDER_BUDGET_MS),
     ]);
+    const late = [milRes, osRes].some(r => r.status === 'fulfilled' && r.value === LATE);
 
-    // Drain the military feed — parse on ok, discard the body otherwise to free the connection.
-    if (milRes.status === 'fulfilled') {
-      if (milRes.value.ok) {
-        try {
-          const data = await milRes.value.json();
-          ingestAc(data.ac || [], allRaw, seenHex, 'adsb.fi');
-        } catch (e) {
-          console.warn('[OSIRIS] adsb.fi mil parse error:', e);
-        }
-      } else {
-        console.warn('[OSIRIS] adsb.fi mil feed returned', milRes.value.status);
-        await milRes.value.body?.cancel();
-      }
+    if (milRes.status === 'rejected') {
+      console.warn('[OSIRIS] adsb.fi mil feed failed:', milRes.reason);
+    } else if (milRes.value !== LATE) {
+      ingestAc(milRes.value, allRaw, seenHex, 'adsb.fi');
     }
     const milCount = allRaw.length;
 
-    const openSky = osRes.status === 'fulfilled' ? osRes.value : NO_SNAPSHOT;
+    const openSky = osRes.status === 'fulfilled' && osRes.value !== LATE ? osRes.value : NO_SNAPSHOT;
     ingestAc(openSky.aircraft, allRaw, seenHex, 'opensky');
     const openSkyWorked = openSky.aircraft.length > 0;
 
@@ -496,13 +502,15 @@ export async function GET() {
         opensky_age_s:   openSky.time ? Math.round((Date.now() - openSky.time) / 1000) : null,
       },
       timestamp:          new Date().toISOString(),
+      partial:            late,
     };
   })();
 
   try {
     const data = await fetchPromise;
     cachedData = data;
-    lastFetchTime = Date.now();
+    // An answer that a late provider is missing from is replaced at once.
+    lastFetchTime = data.partial ? 0 : Date.now();
     fetchPromise = null;
     return NextResponse.json(data, flightCache(data));
   } catch (error) {

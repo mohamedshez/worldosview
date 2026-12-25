@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
+import { LATE, withinBudget } from '@/lib/budget';
 import { cached } from '@/lib/cacheHeaders';
+import { sharedJson } from '@/lib/sharedCache';
 
 export const maxDuration = 60;
+
+/** The counts are decoration: a slow feed may not hold the page's header up. */
+const COUNT_BUDGET_MS = 700;
 
 /**
  * OSIRIS — Global Stats API
@@ -22,16 +27,22 @@ export async function GET(req: Request) {
 
     // A feed that is slow or failing counts as 0 and must not take the other
     // counts down with it. That includes a timeout part-way through the body.
+    // The last good count is shared, and is refreshed behind the response.
     let complete = true;
-    const count = async (path: string, lists: string[], revalidate?: number): Promise<number> => {
+    const count = async (path: string, lists: string[], seconds = 60): Promise<number> => {
       try {
-        const res = await fetch(`${origin}/api/${path}`, {
-          signal: AbortSignal.timeout(4000),
-          ...(revalidate && { next: { revalidate } }),
+        const load = sharedJson(`stats-count-${path}-v1`, seconds, async () => {
+          const res = await fetch(`${origin}/api/${path}`, {
+            signal: AbortSignal.timeout(8000),
+            cache: 'no-store',
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          return lists.reduce((total, list) => total + (data[list]?.length || 0), 0);
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        return lists.reduce((total, list) => total + (data[list]?.length || 0), 0);
+        const value = await withinBudget(load(), COUNT_BUDGET_MS);
+        if (value === LATE) throw new Error(`over ${COUNT_BUDGET_MS}ms`);
+        return value;
       } catch (e) {
         complete = false;
         console.warn(`[OSIRIS] stats: ${path} did not answer:`, e instanceof Error ? e.message : e);
@@ -39,8 +50,7 @@ export async function GET(req: Request) {
       }
     };
 
-    // All in parallel. The CDN keeps each of these; the first two are also too
-    // large for the data cache, which takes entries up to 2 MB.
+    // All in parallel.
     const [flights, sats, cctv, weather, nuclear, incidents] = await Promise.all([
       count('flights', ['commercial_flights', 'private_flights', 'private_jets', 'military_flights']),
       count('satellites', ['satellites']),

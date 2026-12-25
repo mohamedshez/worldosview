@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { fetchGdeltEvents } from '@/lib/gdeltEvents';
+import { sharedJson } from '@/lib/sharedCache';
 
 export const maxDuration = 60;
 
@@ -14,23 +15,31 @@ export const maxDuration = 60;
 
 const MAX_LIMIT = 2000;
 
+/** Older than this, a kept export is replaced before answering. */
+const MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
 function parseQuads(raw: string | null): number[] {
   if (!raw) return [];
-  return raw
+  const quads = raw
     .split(',')
     .map(v => Number(v.trim()))
-    .filter(v => v >= 1 && v <= 4);
+    .filter(v => Number.isInteger(v) && v >= 1 && v <= 4);
+  return [...new Set(quads)].sort();
 }
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
 
   const quads = parseQuads(searchParams.get('quad'));
-  const minArticles = Math.max(1, Number(searchParams.get('min_articles')) || 1);
-  const limit = Math.min(MAX_LIMIT, Math.max(1, Number(searchParams.get('limit')) || 600));
+  const minArticles = Math.max(1, Math.floor(Number(searchParams.get('min_articles')) || 1));
+  const limit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(Number(searchParams.get('limit')) || 600)));
 
   try {
-    const { events, window, scanned } = await fetchGdeltEvents({ quads, minArticles, limit });
+    const load = async () => ({ ...await fetchGdeltEvents({ quads, minArticles, limit }), loadedAt: Date.now() });
+    const kept = await sharedJson(`gdelt-events-v1-${quads.join('')}-${minArticles}-${limit}`, 300, load)();
+    const { events, window, scanned } = Date.now() - kept.loadedAt > MAX_AGE_MS
+      ? await load().catch(() => kept)
+      : kept;
 
     return NextResponse.json(
       {

@@ -6,8 +6,8 @@ import { palette, radius, spacing, type } from '@/theme/tokens';
 import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
-import { Database, Globe2, MapPinned, Radio, ShieldCheck, Trash2 } from 'lucide-react-native';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Database, ExternalLink, Globe2, MapPinned, Radio, ShieldCheck, Trash2 } from 'lucide-react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return <View style={styles.section}><Text style={styles.sectionTitle}>{title}</Text><View style={styles.panel}>{children}</View></View>;
@@ -29,6 +29,20 @@ function SettingRow({ icon: Icon, title, body, value, onChange }: { icon: typeof
         thumbColor={value ? palette.gold : palette.textMuted}
       />
     </View>
+  );
+}
+
+function LinkRow({ title, path }: { title: string; path: string }) {
+  return (
+    <Pressable
+      accessibilityLabel={title}
+      accessibilityHint="Opens in your browser"
+      accessibilityRole="link"
+      onPress={() => { Linking.openURL(`https://osint.shez.app${path}`).catch(() => {}); }}
+      style={({ pressed }) => [styles.linkRow, pressed && styles.pressed]}>
+      <Text style={[styles.rowTitle, styles.linkTitle]}>{title}</Text>
+      <ExternalLink color={palette.textMuted} size={16} />
+    </Pressable>
   );
 }
 
@@ -74,9 +88,11 @@ export default function SettingsScreen() {
             <ShieldCheck color={palette.success} size={22} />
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>Public-source mode</Text>
-              <Text style={styles.rowBody}>This release intentionally excludes active scanning, CCTV, AIS, and AI analysis. Location is requested only after you tap the location control and is not uploaded by the app.</Text>
+              <Text style={styles.rowBody}>This release intentionally excludes active scanning, CCTV, AIS, and AI analysis. Location is requested only after you turn it on and is not sent to our server. The map loads the area in view from OpenFreeMap.</Text>
             </View>
           </View>
+          <LinkRow title="Privacy policy" path="/privacy" />
+          <LinkRow title="Support" path="/support" />
         </Section>
 
         <Section title="DEVICE HISTORY">
@@ -117,6 +133,8 @@ const styles = StyleSheet.create({
   note: { padding: spacing.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.line, backgroundColor: palette.navy },
   noteText: { color: palette.textMuted, fontFamily: type.sans, fontSize: 11, lineHeight: 17 },
   safety: { padding: spacing.lg, flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  linkRow: { minHeight: 48, paddingHorizontal: spacing.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.line, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  linkTitle: { flex: 1 },
   clearButton: { height: 48, paddingHorizontal: spacing.lg, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   clearLabel: { color: palette.danger, fontFamily: type.sans, fontSize: 12, fontWeight: '700' },
   disabled: { opacity: 0.35 },

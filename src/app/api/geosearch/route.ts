@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { httpJson, optional } from '@/lib/httpJson';
+import { cached } from '@/lib/cacheHeaders';
+import { httpJson } from '@/lib/httpJson';
 import { cachedSource } from '@/lib/sourceCache';
 import { getClientIp, isRateLimited } from '@/lib/ssrf-guard';
 
@@ -148,7 +149,7 @@ async function searchPhoton(q: string, lat?: number, lng?: number): Promise<GeoR
   let url = `${PHOTON}/?q=${encodeURIComponent(q)}&limit=8&lang=en`;
   // Bias toward what the operator is currently looking at
   if (Number.isFinite(lat) && Number.isFinite(lng)) url += `&lat=${lat}&lon=${lng}`;
-  const json = await httpJson<{ features?: PhotonFeature[] }>(url, { timeoutMs: 8000 });
+  const json = await httpJson<{ features?: PhotonFeature[] }>(url, { timeoutMs: 3000 });
   return (json.features || []).map(normalizePhoton).filter((r): r is GeoResult => r !== null);
 }
 
@@ -179,14 +180,28 @@ export async function GET(request: Request) {
       : 'global';
     const key = `geosearch:${q.toLowerCase()}|${biasKey}`;
 
+    let failure: unknown;
     const results = await cachedSource<GeoResult>(
       key,
       async () => {
-        const photon = await optional(searchPhoton(q, lat, lng));
-        return mergeResults(photon || [], []);
+        try {
+          return mergeResults(await searchPhoton(q, lat, lng), []);
+        } catch (e) {
+          failure = e;
+          throw e;
+        }
       },
       10 * 60 * 1000,
     )();
+
+    // "Could not search" must not be shown, or kept, as "no such place".
+    if (failure && results.length === 0) {
+      return NextResponse.json(
+        { results: [], error: 'Search is unavailable. Please try again.' },
+        { status: 502, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+    if (results.length === 0) return NextResponse.json({ results }, cached('thin'));
 
     return NextResponse.json(
       { results },

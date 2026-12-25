@@ -71,6 +71,7 @@ const geosearchSchema = z.object({
 });
 
 const dossierSchema = z.object({
+  partial: z.boolean().optional(),
   coordinates: z.object({ lat: z.number(), lng: z.number() }),
   location: z
     .object({
@@ -202,10 +203,12 @@ export async function searchPlaces(query: string): Promise<CachedResult<GeoResul
 }
 
 export function fetchRegionDossier(lat: number, lng: number): Promise<CachedResult<Dossier>> {
-  const key = `dossier:${lat.toFixed(3)},${lng.toFixed(3)}`;
+  // The answer describes the country, so the server only gets the place to about
+  // a kilometre. That also lets nearby requests share one cached answer.
+  const place = { lat: lat.toFixed(2), lng: lng.toFixed(2) };
   return cachedRequest(
-    `/api/region-dossier?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
-    key,
+    `/api/region-dossier?lat=${place.lat}&lng=${place.lng}`,
+    `dossier:${place.lat},${place.lng}`,
     dossierSchema,
   );
 }
