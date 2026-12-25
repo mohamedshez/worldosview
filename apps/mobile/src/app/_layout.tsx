@@ -6,6 +6,7 @@ import { Bookmark, Map, Newspaper, Search, Settings } from 'lucide-react-native'
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIntelStore } from '@/store/intel-store';
 import { palette, type } from '@/theme/tokens';
@@ -31,6 +32,9 @@ function StoreBootstrap({ children }: { children: React.ReactNode }) {
 }
 
 export default function RootLayout() {
+  const insets = useSafeAreaInsets();
+  // Keep the tabs above the home indicator and the rounded screen corners.
+  const tabBarBottom = Math.max(insets.bottom, 7);
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -62,7 +66,7 @@ export default function RootLayout() {
               tabBarActiveTintColor: palette.gold,
               tabBarInactiveTintColor: palette.textMuted,
               tabBarLabelStyle: styles.tabLabel,
-              tabBarStyle: styles.tabBar,
+              tabBarStyle: [styles.tabBar, { height: 61 + tabBarBottom, paddingBottom: tabBarBottom }],
               tabBarItemStyle: styles.tabItem,
               tabBarHideOnKeyboard: true,
             }}>
@@ -81,7 +85,7 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.ink },
   boot: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.ink },
-  tabBar: { height: 68, paddingTop: 7, paddingBottom: 7, backgroundColor: palette.navy, borderTopColor: palette.line, borderTopWidth: StyleSheet.hairlineWidth },
+  tabBar: { paddingTop: 7, backgroundColor: palette.navy, borderTopColor: palette.line, borderTopWidth: StyleSheet.hairlineWidth },
   tabItem: { paddingVertical: 2 },
   tabLabel: { fontFamily: type.sans, fontSize: 10, fontWeight: '700' },
 });
