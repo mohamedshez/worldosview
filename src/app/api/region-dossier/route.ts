@@ -36,7 +36,8 @@ const wikiSummary = (title: string) => sharedJson(`dossier-wiki-v1-${title}`, DA
   );
   return {
     title: wiki.title,
-    extract: wiki.extract?.substring(0, 500),
+    // Cut at a full word, so the summary never stops mid-word.
+    extract: wiki.extract?.replace(/^([\s\S]{0,499})\s[\s\S]*$/, (all, start) => (all.length > 500 ? `${start}…` : all)),
     thumbnail: wiki.thumbnail?.source,
   };
 })();
