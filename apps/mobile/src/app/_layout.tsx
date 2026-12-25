@@ -4,12 +4,13 @@ import Head from 'expo-router/head';
 import { StatusBar } from 'expo-status-bar';
 import { Bookmark, Map, Newspaper, Search, Settings } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIntelStore } from '@/store/intel-store';
 import { palette, type } from '@/theme/tokens';
+import { isPhoneLandscape } from '@/utils/layout';
 
 function StoreBootstrap({ children }: { children: React.ReactNode }) {
   const hydrate = useIntelStore((state) => state.hydrate);
@@ -34,7 +35,11 @@ function StoreBootstrap({ children }: { children: React.ReactNode }) {
 export default function RootLayout() {
   const insets = useSafeAreaInsets();
   // Keep the tabs above the home indicator and the rounded screen corners.
-  const tabBarBottom = Math.max(insets.bottom, 7);
+  // A phone on its side has little height to spare, so the bar is slimmer there.
+  const landscape = isPhoneLandscape(useWindowDimensions());
+  const tabBarStyle = landscape
+    ? { height: 40 + Math.min(insets.bottom, 14), paddingTop: 0, paddingBottom: Math.min(insets.bottom, 14) }
+    : { height: 61 + Math.max(insets.bottom, 7), paddingBottom: Math.max(insets.bottom, 7) };
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -66,7 +71,7 @@ export default function RootLayout() {
               tabBarActiveTintColor: palette.gold,
               tabBarInactiveTintColor: palette.textMuted,
               tabBarLabelStyle: styles.tabLabel,
-              tabBarStyle: [styles.tabBar, { height: 61 + tabBarBottom, paddingBottom: tabBarBottom }],
+              tabBarStyle: [styles.tabBar, tabBarStyle],
               tabBarItemStyle: styles.tabItem,
               tabBarHideOnKeyboard: true,
             }}>

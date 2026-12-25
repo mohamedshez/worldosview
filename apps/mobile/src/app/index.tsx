@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandMark } from '@/components/brand-mark';
 import { IntelCard } from '@/components/intel-card';
@@ -22,10 +22,18 @@ import { useConnectivity, useIntelData } from '@/hooks/use-intel-data';
 import { useIntelStore } from '@/store/intel-store';
 import { palette, radius, shadow, spacing, type } from '@/theme/tokens';
 import type { IntelEvent } from '@/types/intel';
+import { isPhoneLandscape } from '@/utils/layout';
 
 export default function MapScreen() {
-  const { width } = useWindowDimensions();
-  const tablet = width >= 760;
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const landscape = isPhoneLandscape({ width, height });
+  const tablet = width >= 760 && !landscape;
+  // Absolutely positioned controls ignore SafeAreaView padding, so inset them here.
+  const edgeLeft = insets.left + spacing.md;
+  const edgeRight = insets.right + spacing.md;
+  // Always an explicit width: swapping `right` for `width` on rotation collapses an open card.
+  const selectionWidth = tablet || landscape ? 430 : width - edgeLeft - insets.right - 74;
   const { earthquakes, fires, events, isLoading, isFetching, isCached, error, refetch } = useIntelData();
   const { online } = useConnectivity();
   const layers = useIntelStore((state) => state.layers);
@@ -62,6 +70,13 @@ export default function MapScreen() {
     }
   };
 
+  const layerChips = (
+    <>
+      <LayerChip label="Earthquakes" count={earthquakes.data?.data.total ?? 0} active={layers.earthquakes} color={palette.cyan} icon={Waves} onPress={() => toggle('earthquakes')} />
+      <LayerChip label="Thermal" count={fires.data?.data.total ?? 0} active={layers.fires} color={palette.fire} icon={Flame} onPress={() => toggle('fires')} />
+    </>
+  );
+
   return (
     <View role="main" style={styles.root}>
       <IntelMap
@@ -78,13 +93,22 @@ export default function MapScreen() {
 
       <SafeAreaView edges={['top', 'left', 'right']} pointerEvents="box-none" style={StyleSheet.absoluteFill}>
         <View
+          pointerEvents="box-none"
           style={[
             styles.topBar,
+            landscape && styles.topBarLandscape,
             tablet && styles.topBarTablet,
             tablet && { width: Math.min(width - 48, 1080) },
           ]}>
-          <BrandMark />
-          <View style={styles.liveGroup}>
+          {landscape ? (
+            <View pointerEvents="box-none" style={styles.landscapeLeft}>
+              <View pointerEvents="none"><BrandMark compact /></View>
+              {layerChips}
+            </View>
+          ) : (
+            <BrandMark />
+          )}
+          <View style={[styles.liveGroup, landscape && styles.liveGroupLandscape]}>
             <View style={[styles.liveDot, !online && styles.offlineDot]} />
             <Text style={styles.liveText}>{online ? 'LIVE' : 'OFFLINE'}</Text>
             <Pressable
@@ -97,21 +121,23 @@ export default function MapScreen() {
                 await Haptics.selectionAsync();
                 await refetch();
               }}
-              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
+              style={({ pressed }) => [styles.iconButton, landscape && styles.iconButtonLandscape, pressed && styles.pressed]}>
               {isFetching ? <ActivityIndicator color={palette.gold} size="small" /> : <RefreshCw color={palette.text} size={17} />}
             </Pressable>
           </View>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[styles.layers, tablet && styles.layersTablet]}>
-          <LayerChip label="Earthquakes" count={earthquakes.data?.data.total ?? 0} active={layers.earthquakes} color={palette.cyan} icon={Waves} onPress={() => toggle('earthquakes')} />
-          <LayerChip label="Thermal" count={fires.data?.data.total ?? 0} active={layers.fires} color={palette.fire} icon={Flame} onPress={() => toggle('fires')} />
-        </ScrollView>
+        {!landscape && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.layersScroll}
+            contentContainerStyle={[styles.layers, tablet && styles.layersTablet]}>
+            {layerChips}
+          </ScrollView>
+        )}
 
-        <View pointerEvents="box-none" style={styles.statusWrap}>
+        <View pointerEvents="box-none" style={[styles.statusWrap, { left: edgeLeft, right: edgeRight }, landscape && styles.statusWrapLandscape]}>
           <StatusBanner offline={!online} cached={isCached} error={locationError || error?.message} />
         </View>
 
@@ -121,7 +147,7 @@ export default function MapScreen() {
           accessibilityState={{ busy: isLocating, disabled: isLocating, selected: layers.location }}
           disabled={isLocating}
           onPress={locate}
-          style={({ pressed }) => [styles.locate, layers.location && styles.locateActive, pressed && styles.pressed]}>
+          style={({ pressed }) => [styles.locate, { right: edgeRight }, layers.location && styles.locateActive, pressed && styles.pressed]}>
           {isLocating
             ? <ActivityIndicator color={layers.location ? palette.ink : palette.gold} size="small" />
             : <LocateFixed color={layers.location ? palette.ink : palette.gold} size={21} />}
@@ -135,7 +161,7 @@ export default function MapScreen() {
         )}
 
         {selected && (
-          <View style={[styles.selection, tablet && styles.selectionTablet]}>
+          <View style={[styles.selection, { left: tablet ? 36 : edgeLeft, width: selectionWidth }]}>
             <Pressable accessibilityLabel="Close details" accessibilityRole="button" onPress={() => setSelected(null)} style={styles.close}>
               <X color={palette.textMuted} size={17} />
             </Pressable>
@@ -150,19 +176,26 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.ink },
   topBar: { marginHorizontal: spacing.md, marginTop: spacing.sm, height: 58, borderRadius: radius.lg, borderWidth: 1, borderColor: palette.line, backgroundColor: 'rgba(8,19,33,0.94)', paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', ...shadow },
+  // One see-through row, so the map shows (and can be dragged) between the controls.
+  topBarLandscape: { height: 44, paddingHorizontal: 0, borderWidth: 0, backgroundColor: 'transparent', shadowOpacity: 0, elevation: 0 },
+  landscapeLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   topBarTablet: { alignSelf: 'center' },
   liveGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: palette.success },
   offlineDot: { backgroundColor: palette.textMuted },
   liveText: { color: palette.textMuted, fontFamily: type.mono, fontSize: 9, letterSpacing: 1 },
   iconButton: { width: 38, height: 38, marginLeft: 4, borderRadius: radius.md, borderWidth: 1, borderColor: palette.line, alignItems: 'center', justifyContent: 'center' },
+  liveGroupLandscape: { height: 44, paddingLeft: spacing.md, borderRadius: radius.pill, borderWidth: 1, borderColor: palette.line, backgroundColor: 'rgba(8,19,33,0.92)' },
+  iconButtonLandscape: { width: 42, height: 42, marginLeft: 0, borderWidth: 0 },
+  // ScrollView grows by default, which would cover the map and swallow its touches.
+  layersScroll: { flexGrow: 0 },
   layers: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, gap: spacing.sm },
   layersTablet: { paddingLeft: 36 },
-  statusWrap: { position: 'absolute', top: 126, left: spacing.md, right: spacing.md, maxWidth: 430 },
-  locate: { position: 'absolute', right: spacing.md, bottom: 24, width: 48, height: 48, borderRadius: radius.pill, borderWidth: 1, borderColor: 'rgba(245,185,66,.45)', backgroundColor: 'rgba(8,19,33,.96)', alignItems: 'center', justifyContent: 'center', ...shadow },
+  statusWrap: { position: 'absolute', top: 126, maxWidth: 430 },
+  statusWrapLandscape: { top: 60 },
+  locate: { position: 'absolute', bottom: 44, width: 48, height: 48, borderRadius: radius.pill, borderWidth: 1, borderColor: 'rgba(245,185,66,.45)', backgroundColor: 'rgba(8,19,33,.96)', alignItems: 'center', justifyContent: 'center', ...shadow },
   locateActive: { backgroundColor: palette.gold },
-  selection: { position: 'absolute', left: spacing.md, right: 74, bottom: 20, ...shadow },
-  selectionTablet: { right: undefined, width: 430, left: 36 },
+  selection: { position: 'absolute', bottom: 20, ...shadow },
   close: { position: 'absolute', zIndex: 2, right: -8, top: -20, width: 44, height: 44, borderRadius: radius.pill, borderWidth: 1, borderColor: palette.lineStrong, backgroundColor: palette.navy, alignItems: 'center', justifyContent: 'center', ...shadow },
   loadingCard: { position: 'absolute', top: '46%', alignSelf: 'center', borderRadius: radius.pill, paddingHorizontal: spacing.lg, height: 44, backgroundColor: palette.scrim, flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   loadingText: { color: palette.text, fontFamily: type.sans, fontSize: 12, fontWeight: '600' },
