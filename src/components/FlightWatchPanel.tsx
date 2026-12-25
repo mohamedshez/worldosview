@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { X, Plane, Gauge, ArrowUp, Radio, Crosshair, Loader2 } from 'lucide-react';
+import { fetchComplete } from '@/lib/fetchComplete';
 
 /* ═══════════════════════════════════════════════════════════════
    OSIRIS — Flight Watch
@@ -158,6 +159,15 @@ function Row({ flight, telem, onRemove, onLocate, onDetail }: {
   useEffect(() => {
     let cancelled = false;
     const cs = (flight.callsign || '').replace(/\s+/g, '');
+    const loadRoute = async () => {
+      let route: ScheduledRoute | null = null;
+      await fetchComplete<ScheduledRoute>(
+        `/api/flight-route?callsign=${encodeURIComponent(cs)}&icao24=${flight.icao24}`,
+        (r) => { route = r; },
+        () => !cancelled,
+      ).catch(() => {});
+      return route;
+    };
 
     // Airframe and scheduled route come from different places: the trace files
     // know what the aircraft is and where it has been, the route lookup knows
@@ -165,15 +175,12 @@ function Row({ flight, telem, onRemove, onLocate, onDetail }: {
     Promise.all([
       fetch(`/api/aircraft?icao24=${flight.icao24}`)
         .then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      cs
-        ? fetch(`/api/flight-route?callsign=${encodeURIComponent(cs)}&icao24=${flight.icao24}`)
-            .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-        : Promise.resolve(null),
+      cs ? loadRoute() : null,
     ]).then(([ac, route]) => {
       if (cancelled) return;
       const base = ac && !ac.error ? (ac as AircraftDetail) : null;
       const merged: AircraftDetail | null = base
-        ? { ...base, ...resolveEndpoints(base, route as ScheduledRoute | null) }
+        ? { ...base, ...resolveEndpoints(base, route) }
         : null;
       setDetail(merged);
       setLoading(false);

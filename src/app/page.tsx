@@ -16,6 +16,7 @@ import type { NavProgress } from '@/lib/navigation';
 import type { LiveDetection } from '@/lib/malware-intel';
 import ScaleBar from '@/components/ScaleBar';
 import ErrorBoundary from '@/components/ErrorBoundary';
+import { fetchComplete } from '@/lib/fetchComplete';
 import { applySettings, loadSavedSettings } from '@/lib/style-tokens';
 import SharePanel from '@/components/SharePanel';
 import ViewPresets from '@/components/ViewPresets';
@@ -435,12 +436,17 @@ export default function Dashboard() {
   }, []);
 
   // Region dossier (right-click)
+  const dossierRequest = useRef(0);
   const handleRightClick = useCallback(async (coords: { lat: number; lng: number }) => {
+    const request = ++dossierRequest.current;
+    const isCurrent = () => dossierRequest.current === request;
     setDossierLoading(true); setRegionDossier(null);
     try {
-      const res = await fetch(`/api/region-dossier?lat=${coords.lat}&lng=${coords.lng}`);
-      if (res.ok) setRegionDossier(await res.json());
-    } catch (e) { console.warn('[OSIRIS] Suppressed error:', e instanceof Error ? e.message : e); } finally { setDossierLoading(false); }
+      await fetchComplete(`/api/region-dossier?lat=${coords.lat}&lng=${coords.lng}`, data => {
+        setRegionDossier(data);
+        setDossierLoading(false);
+      }, isCurrent);
+    } catch (e) { console.warn('[OSIRIS] Suppressed error:', e instanceof Error ? e.message : e); } finally { if (isCurrent()) setDossierLoading(false); }
   }, []);
   // Entity click handler (hoisted from JSX to comply with Rules of Hooks - Fixes #113)
   const handleEntityClick = useCallback((entity: any) => {
@@ -1789,7 +1795,7 @@ export default function Dashboard() {
           <div className="glass-panel p-5 osiris-glow">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-mono font-bold text-[var(--gold-primary)] tracking-wider">REGION DOSSIER</h2>
-              <button onClick={() => { setRegionDossier(null); setDossierLoading(false); }} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs">✕</button>
+              <button onClick={() => { dossierRequest.current += 1; setRegionDossier(null); setDossierLoading(false); }} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs">✕</button>
             </div>
             {dossierLoading ? (
               <div className="text-center py-8">

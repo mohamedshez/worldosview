@@ -1,4 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+
+const httpJson = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/httpJson', () => ({ httpJson }));
+
 import {
   GET,
   MAX_QUERY_LENGTH,
@@ -15,6 +19,24 @@ describe('GET input limits', () => {
     const response = await GET(new Request(`http://localhost/api/geosearch?q=${q}`));
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({ results: [] });
+  });
+});
+
+describe('GET when Photon fails', () => {
+  beforeEach(() => { httpJson.mockReset(); });
+
+  it('reports the failure instead of keeping it as "no results"', async () => {
+    httpJson.mockRejectedValue(new Error('down'));
+    const res = await GET(new Request('https://example.test/api/geosearch?q=failing-place'));
+    expect(res.status).toBe(502);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('keeps a genuine empty answer only briefly', async () => {
+    httpJson.mockResolvedValue({ features: [] });
+    const res = await GET(new Request('https://example.test/api/geosearch?q=nowhere-at-all'));
+    expect(await res.json()).toEqual({ results: [] });
+    expect(res.headers.get('Cache-Control')).toContain('s-maxage=15');
   });
 });
 

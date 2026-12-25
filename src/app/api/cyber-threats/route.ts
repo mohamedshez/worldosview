@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { LATE, withinBudget } from '@/lib/budget';
 import { cached } from '@/lib/cacheHeaders';
 import { sharedJson } from '@/lib/sharedCache';
 
@@ -33,6 +34,26 @@ const loadKev = sharedJson('cisa-kev-recent-v1', 3600, async () => {
   };
 });
 
+/**
+ * Only a status word. A failure is an answer here, so it is kept like a success
+ * instead of making every visitor wait for the same timeout.
+ */
+const shadowserverStatus = sharedJson('shadowserver-status-v1', 1800, async () => {
+  try {
+    const res = await fetch('https://dashboard.shadowserver.org/statistics/combined/map/', {
+      signal: AbortSignal.timeout(4000),
+      cache: 'no-store',
+      headers: { 'Accept': 'application/json' },
+    });
+    await res.body?.cancel();
+    return res.ok ? 'active' : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+});
+
+const SOURCE_BUDGET_MS = 800;
+
 // Cyber threat intelligence from public feeds
 // Inspired by WorldMonitor's infrastructure tracking
 
@@ -44,7 +65,9 @@ export async function GET() {
     const loadCisa = async () => {
     // 1. CISA Known Exploited Vulnerabilities (authoritative US govt source)
     try {
-      const { vulnerabilities, total } = await loadKev();
+      const kev = await withinBudget(loadKev(), SOURCE_BUDGET_MS);
+      if (kev === LATE) return;
+      const { vulnerabilities, total } = kev;
       const recent = vulnerabilities
         .filter(v => Date.now() - new Date(v.date).getTime() <= KEV_WINDOW_MS)
         .slice(0, 10);
@@ -55,16 +78,8 @@ export async function GET() {
 
     const loadShadowserver = async () => {
     // 2. Shadowserver honeypot stats (global attack surface)
-    try {
-      const res = await fetch('https://dashboard.shadowserver.org/statistics/combined/map/', { signal: AbortSignal.timeout(4000), next: { revalidate: 3600 },
-        headers: { 'Accept': 'application/json' },
-      });
-      if (res.ok) {
-        results.stats.shadowserver = 'active';
-      }
-    } catch {
-      results.stats.shadowserver = 'unavailable';
-    }
+      const status = await withinBudget(shadowserverStatus(), SOURCE_BUDGET_MS);
+      if (status !== LATE) results.stats.shadowserver = status;
     };
 
     await Promise.all([loadCisa(), loadShadowserver()]);

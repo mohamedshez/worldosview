@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback, memo } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import { buildGeometry, closeRing, drawReducer, initialDrawState, measure, type DrawAction, type DrawMode, type DrawProgress, type DrawResult, type DrawState } from '@/lib/draw';
+import { fetchComplete } from '@/lib/fetchComplete';
 import { createSatelliteLayer, parseColor, type SatPoint } from '@/lib/satellite-layer';
 import { MAP_DEFAULTS, MAP_PALETTE_KEYS, readMapPalette, satColorFor, type MapPalette } from '@/lib/map-palette';
 import { STYLE_EVENT } from '@/lib/style-tokens';
@@ -24,6 +25,18 @@ interface SatelliteRow {
   noradId?: string;
 }
 import 'maplibre-gl/dist/maplibre-gl.css';
+
+interface RouteAirport { iata?: string; icao?: string; city?: string }
+interface RouteAnswer {
+  found?: boolean;
+  pending?: boolean;
+  origin?: RouteAirport | null;
+  destination?: RouteAirport | null;
+  departureTime: string | null;
+  arrivalTime: string | null;
+  progress?: number;
+  totalDistanceKm?: number;
+}
 
 maplibregl.setWorkerUrl('/vendor/maplibre/maplibre-gl-worker.mjs');
 
@@ -901,11 +914,12 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           lng: String(coords[0]),
           speed: String(p.speed_knots || 0),
         });
-        fetch(`/api/flight-route?${routeParams}`)
-          .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-          .then(routeData => {
+        let routePending = false;
+        // The popup is gone once its placeholder is.
+        fetchComplete<RouteAnswer>(`/api/flight-route?${routeParams}`, routeData => {
             const el = document.getElementById(routeLoadingId);
-            if (!el) return;
+            routePending = Boolean(routeData.pending);
+            if (!el || routePending) return;
             if (routeData.found && routeData.origin && routeData.destination) {
               const depTime = formatTime(routeData.departureTime);
               const arrTime = formatTime(routeData.arrivalTime);
@@ -931,7 +945,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
             } else {
               el.innerHTML = `<span style="color:#5C5A54;font-size:9px;">NO SCHEDULED ROUTE</span>`;
             }
-          })
+          }, () => Boolean(document.getElementById(routeLoadingId)))
+          .then(() => { if (routePending) throw new Error('No route in time'); })
           .catch(() => {
             const el = document.getElementById(routeLoadingId);
             if (el) el.innerHTML = `<span style="color:#5C5A54;font-size:9px;">ROUTE UNAVAILABLE</span>`;

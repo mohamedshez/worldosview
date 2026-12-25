@@ -18,6 +18,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { lookupAirport, lookupAirportAsync, type Airport } from '@/lib/airports';
+import { LATE, withinBudget } from '@/lib/budget';
 import { stealthFetch } from '@/lib/stealthFetch';
 
 export const maxDuration = 15;
@@ -27,6 +28,7 @@ const routeCache = new Map<string, { data: any; ts: number }>();
 const CACHE_HIT_TTL  = 30 * 60 * 1000; // 30 min for found routes
 const CACHE_MISS_TTL =  2 * 60 * 1000; // 2 min for misses
 const FETCH_TIMEOUT  = 4000;            // 4s per source
+const RACE_BUDGET_MS = 900;             // how long a visitor waits for the race
 
 // Per-source rate-limit cooldown (backs off after 429)
 const cooldowns: Record<string, number> = {};
@@ -255,11 +257,19 @@ export async function GET(req: NextRequest) {
   let source = '';
 
   try {
-    const result = await Promise.any([
+    const race = Promise.any([
       fromAdsbdb(callsign).then(r => ({ ...r, _s: 'adsbdb' as const })),
       fromHexdb(callsign).then(r => ({ ...r, _s: 'hexdb' as const })),
       fromAirplanesLive(icao24, callsign).then(r => ({ ...r, _s: 'airplaneslive' as const })),
     ]);
+    const result = await withinBudget(race, RACE_BUDGET_MS);
+    if (result === LATE) {
+      // Not a miss, so it is not kept as one.
+      return NextResponse.json(
+        { found: false, pending: true, callsign, icao24 },
+        { headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
     route = { origin: result.origin, destination: result.destination };
     source = result._s;
   } catch {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
+vi.mock('next/server', async original => ({ ...await original<object>(), after: vi.fn() }));
 const stealthFetch = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/stealthFetch', () => ({ stealthFetch }));
 
@@ -33,5 +34,23 @@ describe('GET /api/flights', () => {
     const res = await GET();
     expect((await res.json()).total).toBeGreaterThan(100);
     expect(res.headers.get('Cache-Control')).toBe('public, s-maxage=30, stale-while-revalidate=300');
+  });
+
+  it('does not wait for a slow provider and asks again on the next request', async () => {
+    let calls = 0;
+    stealthFetch.mockImplementation(async (url: string) => {
+      if (!url.includes('opensky')) return Response.json(military);
+      calls += 1;
+      return new Promise(() => {});
+    });
+    const { GET } = await import('./route');
+    const started = Date.now();
+    const res = await GET();
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(await res.json()).toMatchObject({ total: 1, partial: true });
+    expect(calls).toBe(1);
+    stealthFetch.mockClear();
+    await GET();
+    expect(stealthFetch).toHaveBeenCalled();
   });
 });

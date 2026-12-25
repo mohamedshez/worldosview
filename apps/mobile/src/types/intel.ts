@@ -51,6 +51,8 @@ export interface GeoResult {
 }
 
 export interface Dossier {
+  /** A provider was slow or failed; the rest may be there on the next request. */
+  partial?: boolean;
   coordinates: { lat: number; lng: number };
   location?: {
     city?: string;

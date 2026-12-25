@@ -57,6 +57,9 @@ export function useDossier(lat?: number, lng?: number) {
     queryFn: () => fetchRegionDossier(lat!, lng!),
     enabled: Number.isFinite(lat) && Number.isFinite(lng),
     staleTime: 60 * 60_000,
+    // The server answers on time without a slow provider; ask twice more for the rest.
+    refetchInterval: ({ state }) =>
+      state.data?.data.partial && !state.data.cached && state.dataUpdateCount < 3 ? 2_000 : false,
     networkMode: 'always',
   });
 }
