@@ -30,7 +30,10 @@ export default function DocsClient() {
   const [navOpen, setNavOpen] = useState(false);
   const [progress, setProgress] = useState(0);
   const [origin, setOrigin] = useState(FALLBACK_ORIGIN);
+  const [scrolled, setScrolled] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const railRef = useRef<HTMLElement>(null);
 
   const paletteItems = useMemo(() => buildPaletteItems(ALL_SECTIONS), []);
 
@@ -47,11 +50,12 @@ export default function DocsClient() {
     if (supportsHas) return;
     const { documentElement: html, body } = document;
     const prev = { html: html.style.cssText, body: body.style.cssText };
-    for (const el of [html, body]) {
-      el.style.height = 'auto';
-      el.style.overflowY = 'auto';
-      el.style.overflowX = 'hidden';
-    }
+    html.style.height = 'auto';
+    html.style.overflowY = 'auto';
+    html.style.overflowX = 'hidden';
+    // Body must not scroll as well, or sticky elements stop sticking.
+    body.style.height = 'auto';
+    body.style.overflow = 'visible';
     return () => {
       html.style.cssText = prev.html;
       body.style.cssText = prev.body;
@@ -60,30 +64,54 @@ export default function DocsClient() {
 
   /* Scroll-spy + reading progress. */
   useEffect(() => {
-    const observer = new IntersectionObserver(
-      entries => {
-        const visible = entries
-          .filter(e => e.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible[0]) setActive(visible[0].target.id);
-      },
-      { rootMargin: '-96px 0px -72% 0px', threshold: 0 }
-    );
-    ALL_SECTIONS.forEach(s => {
-      const el = document.getElementById(s.id);
-      if (el) observer.observe(el);
-    });
+    const sections = ALL_SECTIONS
+      .map(s => document.getElementById(s.id))
+      .filter((el): el is HTMLElement => el !== null);
+
+    const currentSection = (atBottom: boolean) => {
+      if (atBottom) {
+        // The last sections can't reach the top, so trust the one just chosen.
+        const chosen = sections.find(el => `#${el.id}` === window.location.hash);
+        return chosen && chosen.getBoundingClientRect().top >= 0 ? chosen : sections[sections.length - 1];
+      }
+      // Sections land 112px down (scroll-mt-28); 120 leaves room for rounding.
+      return sections.filter(el => el.getBoundingClientRect().top <= 120).at(-1) ?? sections[0];
+    };
 
     const onScroll = () => {
       const max = document.documentElement.scrollHeight - window.innerHeight;
       setProgress(max > 0 ? Math.min(100, (window.scrollY / max) * 100) : 0);
+      setScrolled(window.scrollY > 400);
+      const current = currentSection(max > 0 && window.scrollY >= max - 2);
+      if (current) setActive(current.id);
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('hashchange', onScroll);
     return () => {
-      observer.disconnect();
+      window.removeEventListener('hashchange', onScroll);
       window.removeEventListener('scroll', onScroll);
     };
+  }, []);
+
+  /* Keep the highlighted link visible inside each menu. Sets scrollTop directly
+     because scrollIntoView could also move the page. */
+  useEffect(() => {
+    for (const menu of [navRef.current, railRef.current]) {
+      const link = menu?.querySelector('[aria-current="true"]');
+      if (!menu || !link) continue;
+      const box = menu.getBoundingClientRect();
+      const item = link.getBoundingClientRect();
+      if (item.top < box.top + 24) menu.scrollTop -= box.top + 24 - item.top;
+      else if (item.bottom > box.bottom - 24) menu.scrollTop += item.bottom - box.bottom + 24;
+    }
+  }, [active, navOpen]);
+
+  /* Focus moves to the content because the button hides itself at the top. */
+  const backToTop = useCallback(() => {
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    mainRef.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
   }, []);
 
   /* ⌘K / Ctrl-K, and "/" as a plain-keyboard alternative. */
@@ -111,6 +139,7 @@ export default function DocsClient() {
       key={s.id}
       href={`#${s.id}`}
       onClick={closeNav}
+      aria-current={active === s.id ? 'true' : undefined}
       className={`relative block pl-4 pr-3 py-[7px] text-[12.5px] rounded-r-md transition-all duration-200 ${
         active === s.id
           ? 'text-[var(--gold-primary)] bg-[var(--gold-primary)]/[0.07] font-medium'
@@ -224,14 +253,16 @@ export default function DocsClient() {
         </div>
       </header>
 
-      {/* Mobile drawer scrim */}
-      {navOpen && (
-        <div className="lg:hidden fixed inset-0 top-14 z-[250] bg-black/60 backdrop-blur-sm" onClick={closeNav} />
-      )}
-
       <div className="relative z-10 max-w-[1600px] mx-auto px-4 md:px-8 flex gap-8 xl:gap-12">
+        {/* Mobile drawer scrim — inside this z-10 layer so the drawer stacks above it */}
+        {navOpen && (
+          <div className="lg:hidden fixed inset-0 top-14 z-[250] bg-black/60 backdrop-blur-sm" onClick={closeNav} />
+        )}
+
         {/* ── Left sidebar ── */}
         <nav
+          ref={navRef}
+          aria-label="Documentation sections"
           className={`${
             navOpen
               ? 'translate-x-0 opacity-100'
@@ -257,7 +288,7 @@ export default function DocsClient() {
         </nav>
 
         {/* ── Content ── */}
-        <main ref={mainRef} className="flex-1 min-w-0 py-12 lg:py-16 max-w-3xl">
+        <main ref={mainRef} tabIndex={-1} className="focus:outline-none flex-1 min-w-0 py-12 lg:py-16 max-w-3xl">
           {/* Hero */}
           <div className="mb-20">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full border border-[var(--cyan-primary)]/20 bg-[var(--cyan-primary)]/[0.05] mb-6">
@@ -617,7 +648,7 @@ docker compose up -d`}</Pre>
           )}
 
           {/* Footer */}
-          <footer className="border-t border-white/[0.06] pt-6 pb-16 flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] font-mono text-[var(--text-muted)]">
+          <footer className="border-t border-white/[0.06] pt-6 pb-24 flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] font-mono text-[var(--text-muted)]">
             {[
               { href: 'https://github.com/mohamedshez/worldosview', label: 'GitHub' },
               { href: 'https://github.com/simplifaisoul/osiris', label: 'Upstream OSIRIS' },
@@ -638,7 +669,7 @@ docker compose up -d`}</Pre>
         </main>
 
         {/* ── Right rail: on this page ── */}
-        <aside className="hidden xl:block w-52 shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto styled-scrollbar py-16">
+        <aside ref={railRef} className="hidden xl:block w-52 shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto styled-scrollbar py-16">
           <div className="text-[10px] font-mono tracking-[0.3em] uppercase text-[var(--text-muted)]/70 mb-3">
             On this page
           </div>
@@ -647,6 +678,7 @@ docker compose up -d`}</Pre>
               <a
                 key={s.id}
                 href={`#${s.id}`}
+                aria-current={active === s.id ? 'true' : undefined}
                 className={`block text-[11.5px] py-1 transition-colors ${
                   active === s.id
                     ? 'text-[var(--gold-primary)]'
@@ -657,18 +689,22 @@ docker compose up -d`}</Pre>
               </a>
             ))}
           </div>
-
-          <button
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            className="mt-6 flex items-center gap-1.5 text-[11px] font-mono tracking-[0.15em] uppercase text-[var(--text-muted)] hover:text-[var(--gold-primary)] transition-colors"
-          >
-            <svg viewBox="0 0 24 24" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m18 15-6-6-6 6" />
-            </svg>
-            Back to top
-          </button>
         </aside>
       </div>
+
+      {/* Back to top — appears once the reader has scrolled away */}
+      <button
+        onClick={backToTop}
+        aria-label="Back to top"
+        className={`fixed right-4 md:right-8 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-[240] flex items-center gap-2 h-11 px-4 rounded-full border border-[var(--gold-primary)]/40 bg-[var(--bg-void)]/90 backdrop-blur-md text-[11px] font-mono tracking-[0.15em] uppercase text-[var(--gold-primary)] hover:bg-[var(--gold-primary)]/15 transition-all duration-200 ${
+          scrolled && !navOpen ? 'visible opacity-100 translate-y-0' : 'invisible opacity-0 translate-y-3'
+        }`}
+      >
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m18 15-6-6-6 6" />
+        </svg>
+        Top
+      </button>
     </div>
   );
 }

@@ -167,18 +167,17 @@ html, body {
 /* ── Scrollable document pages (docs) ──
    The rules above lock the viewport for the fullscreen map. Long-form pages
    opt out by rendering .docs-root, which releases the lock without affecting
-   the map. */
-html:has(.docs-root),
-html:has(.docs-root) body {
+   the map. Only <html> may scroll: giving <body> its own overflow makes it a
+   second scroll container, and every position: sticky child stops sticking.
+   Jumps are instant: animating across a page this long stalls and misses. */
+html:has(.docs-root) {
   height: auto;
   overflow-x: hidden;
   overflow-y: auto;
-  scroll-behavior: smooth;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  html:has(.docs-root),
-  html:has(.docs-root) body { scroll-behavior: auto; }
+html:has(.docs-root) body {
+  height: auto;
+  overflow: visible;
 }
 
 /* ── Docs code tokens ── */
