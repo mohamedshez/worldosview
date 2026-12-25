@@ -1,7 +1,9 @@
 
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { stealthFetch } from '@/lib/stealthFetch';
 import { propagateTLE } from '@/lib/orbit';
+import { cached } from '@/lib/cacheHeaders';
+import { sharedJson } from '@/lib/sharedCache';
 
 export const maxDuration = 60;
 
@@ -114,47 +116,18 @@ const CELESTRAK_GROUPS = [
 // SatNOGS Open API - Fallback source
 const SATNOGS_API = 'https://db.satnogs.org/api/tle/?format=json';
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
-import { join } from 'path';
+interface Tle { name: string; line1: string; line2: string }
 
-const CACHE_DIR = join(process.cwd(), '.next', 'cache');
-const CACHE_FILE = join(CACHE_DIR, 'satellites-tle-cache.json');
-
-/** Save TLE data to disk so it survives server restarts */
-function saveToDisk(sats: any[]) {
-  try {
-    if (!existsSync(CACHE_DIR)) mkdirSync(CACHE_DIR, { recursive: true });
-    writeFileSync(CACHE_FILE, JSON.stringify({ time: Date.now(), sats }));
-  } catch { /* non-critical */ }
-}
-
-/** Load TLE data from disk (valid for 4 hours) */
-function loadFromDisk(): { sats: any[]; time: number } | null {
-  try {
-    if (!existsSync(CACHE_FILE)) return null;
-    const data = JSON.parse(readFileSync(CACHE_FILE, 'utf-8'));
-    // Accept disk cache up to 4 hours old
-    if (data.sats?.length > 0 && Date.now() - data.time < 14400000) {
-      return data;
-    }
-  } catch { /* corrupted cache */ }
-  return null;
-}
-
-let globalCachedSats: any[] = [];
-let globalCacheTime = 0;
-
-// On module load, try to restore from disk immediately
-const diskCache = loadFromDisk();
-if (diskCache && diskCache.sats.length > 0) {
-  globalCachedSats = diskCache.sats;
-  globalCacheTime = diskCache.time;
-}
+/**
+ * Below this a merge is missing a full catalogue, usually to a rate limit. The
+ * smaller groups add up to about 5,000 on their own; with them all it is 15,000.
+ */
+const FULL_CATALOGUE = 10_000;
 
 /** Parse raw 3-line TLE text into satellite objects */
-function parseTLEText(text: string): { name: string; line1: string; line2: string }[] {
+function parseTLEText(text: string): Tle[] {
   const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-  const sats: { name: string; line1: string; line2: string }[] = [];
+  const sats: Tle[] = [];
   let i = 0;
   while (i < lines.length - 1) {
     if (!lines[i].startsWith('1') && lines[i + 1]?.startsWith('1') && lines[i + 2]?.startsWith('2')) {
@@ -171,10 +144,10 @@ function parseTLEText(text: string): { name: string; line1: string; line2: strin
   return sats;
 }
 
-async function fetchCelesTrakGroup(url: string): Promise<{ name: string; line1: string; line2: string }[]> {
+async function fetchCelesTrakGroup(url: string): Promise<Tle[]> {
   try {
     const res = await fetch(url, {
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(12000),
       cache: 'no-store',
       headers: { 'User-Agent': 'OSIRIS/4.2 (satellite-tracker)' },
     });
@@ -188,94 +161,87 @@ async function fetchCelesTrakGroup(url: string): Promise<{ name: string; line1: 
   }
 }
 
-export async function GET() {
+const noradOf = (sat: Tle) => sat.line1.substring(2, 7).trim();
+
+async function fetchSatnogs(): Promise<Tle[]> {
   try {
-    const nowTime = Date.now();
-    let allSats: any[] = globalCachedSats;
-    let source = 'memory-cache';
-
-    if (globalCachedSats.length === 0 || globalCachedSats.length < 5000 || nowTime - globalCacheTime > 3600000) { // refresh if empty, too few, or stale
-      
-      // Primary: Fetch multiple CelesTrak groups in parallel
-      const groupResults = await Promise.allSettled(
-        CELESTRAK_GROUPS.map(url => fetchCelesTrakGroup(url))
-      );
-      
-      const seen = new Set<string>();
-      const merged: { name: string; line1: string; line2: string }[] = [];
-      
-      // 1. Add all newly fetched satellites
-      for (const result of groupResults) {
-        if (result.status === 'fulfilled') {
-          for (const sat of result.value) {
-            const noradId = sat.line1.substring(2, 7).trim();
-            if (!seen.has(noradId)) {
-              seen.add(noradId);
-              merged.push(sat);
-            }
-          }
-        }
-      }
-      
-      // 2. Backfill with cached satellites that failed to fetch this time (due to rate limits)
-      let backfilled = 0;
-      for (const sat of globalCachedSats) {
-        const noradId = sat.line1.substring(2, 7).trim();
-        if (!seen.has(noradId)) {
-          seen.add(noradId);
-          merged.push(sat);
-          backfilled++;
-        }
-      }
-      
-      if (merged.length > 500) {
-        globalCachedSats = merged;
-        globalCacheTime = nowTime;
-        allSats = merged;
-        source = `celestrak (${merged.length} TLEs: ${merged.length - backfilled} new, ${backfilled} cached)`;
-        saveToDisk(merged);
-      }
-
-
-      // Fallback: SatNOGS if nothing yielded enough
-      if (allSats.length < 500) {
-        try {
-          const res = await stealthFetch(SATNOGS_API, {
-            signal: AbortSignal.timeout(15000),
-            headers: { 'Accept': 'application/json' },
-          });
-          
-          if (res.ok) {
-            const data = await res.json();
-            const fetchedSats: any[] = [];
-            const seenNames = new Set<string>();
-
-            for (const item of data) {
-              const rawName = (item.tle0 || '').trim();
-              const cleanName = rawName.replace(/^0\s+/, '');
-              if (cleanName && item.tle1 && item.tle2 && !seenNames.has(cleanName)) {
-                seenNames.add(cleanName);
-                fetchedSats.push({
-                  name: cleanName,
-                  line1: item.tle1.trim(),
-                  line2: item.tle2.trim(),
-                });
-              }
-            }
-            
-            if (fetchedSats.length > 0) {
-              globalCachedSats = fetchedSats;
-              globalCacheTime = nowTime;
-              allSats = fetchedSats;
-              source = 'satnogs-api';
-              saveToDisk(fetchedSats);
-            }
-          }
-        } catch (err) {
-          console.error('SatNOGS fetch error:', err);
-        }
+    const res = await stealthFetch(SATNOGS_API, {
+      signal: AbortSignal.timeout(8000),
+      headers: { 'Accept': 'application/json' },
+    });
+    if (!res.ok) return [];
+    const sats: Tle[] = [];
+    const seenNames = new Set<string>();
+    for (const item of await res.json()) {
+      const name = (item.tle0 || '').trim().replace(/^0\s+/, '');
+      if (name && item.tle1 && item.tle2 && !seenNames.has(name)) {
+        seenNames.add(name);
+        sats.push({ name, line1: item.tle1.trim(), line2: item.tle2.trim() });
       }
     }
+    return sats;
+  } catch (err) {
+    console.error('SatNOGS fetch error:', err);
+    return [];
+  }
+}
+
+/** Best result so far on this instance, for when no full catalogue exists yet. */
+let partial: Tle[] = [];
+
+async function downloadCatalogue(): Promise<Tle[]> {
+  const groups = await Promise.all(CELESTRAK_GROUPS.map(url => fetchCelesTrakGroup(url)));
+
+  const byNorad = new Map<string, Tle>();
+  // Fresh groups first, then whatever an earlier attempt managed to get.
+  for (const sat of [...groups.flat(), ...partial]) {
+    const id = noradOf(sat);
+    if (!byNorad.has(id)) byNorad.set(id, sat);
+  }
+  let merged = [...byNorad.values()];
+  if (merged.length < 500) {
+    const fallback = await fetchSatnogs();
+    if (fallback.length > merged.length) merged = fallback;
+  }
+
+  partial = merged;
+  // Throwing keeps a thin result out of the shared cache, so it can neither
+  // replace a full catalogue nor stick for the next two hours.
+  if (merged.length < FULL_CATALOGUE) throw new Error(`only ${merged.length} TLEs available`);
+  return merged;
+}
+
+/**
+ * CelesTrak publishes new elements every two hours and rate-limits callers who
+ * ask more often. Only the elements are shared: positions are worked out from
+ * them on every request, so a cached catalogue never means a stale position.
+ */
+const loadCatalogue = sharedJson('satellite-tle-v2', 2 * 60 * 60, downloadCatalogue);
+
+const RETRY_INTERVAL = 10 * 60 * 1000;
+let lastFailure = 0;
+
+async function catalogue(): Promise<Tle[]> {
+  const attempt = () => loadCatalogue().catch(e => {
+    lastFailure = Date.now();
+    console.warn('[OSIRIS] satellite catalogue incomplete:', e instanceof Error ? e.message : e);
+    return partial;
+  });
+  if (!lastFailure || partial.length === 0) return attempt();
+
+  // CelesTrak let us down earlier. Answer from what we have and retry behind
+  // the response, rather than making each visitor sit through the timeouts.
+  if (Date.now() - lastFailure > RETRY_INTERVAL) {
+    lastFailure = Date.now();
+    after(attempt().then(sats => { if (sats.length >= FULL_CATALOGUE) lastFailure = 0; }));
+  }
+  return partial;
+}
+
+export async function GET() {
+  try {
+    let allSats = await catalogue();
+    let source = `${allSats.length < FULL_CATALOGUE ? 'partial' : 'celestrak'} (${allSats.length} TLEs)`;
 
     // Emergency Fallback if cache is totally empty
     if (allSats.length === 0) {
@@ -318,10 +284,6 @@ export async function GET() {
       });
     }
 
-    const cacheControl = satellites.length < 10 
-      ? 'no-store, max-age=0' 
-      : 'public, s-maxage=120, stale-while-revalidate=300';
-
     // Count by category
     const categoryCounts: Record<string, number> = {};
     for (const s of satellites) {
@@ -335,11 +297,7 @@ export async function GET() {
       source,
       raw_count: allSats.length,
       timestamp: new Date().toISOString(),
-    }, {
-      headers: {
-        'Cache-Control': cacheControl,
-      },
-    });
+    }, cached(satellites.length < FULL_CATALOGUE ? 'thin' : 'positions'));
   } catch (error) {
     console.error('Satellite fetch error:', error);
     return NextResponse.json({ satellites: [], error: 'Failed to fetch satellite data' }, { status: 500 });

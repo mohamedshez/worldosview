@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 
 export async function GET() {
   try {
-    const res = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd', { signal: AbortSignal.timeout(15000),
+    const res = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd', { signal: AbortSignal.timeout(5000),
       next: { revalidate: 60 } // cache for 60 seconds
     });
     
@@ -17,10 +18,10 @@ export async function GET() {
     if (data.ethereum?.usd) prices.push({ symbol: 'ETH', price: data.ethereum.usd });
     if (data.solana?.usd) prices.push({ symbol: 'SOL', price: data.solana.usd });
 
-    return NextResponse.json(prices);
+    return NextResponse.json(prices, cached(prices.length ? 'positions' : 'thin'));
   } catch (error) {
     console.error('Failed to fetch crypto prices:', error);
-    return NextResponse.json([]); // Return empty if entirely failed, no static fallbacks
+    return NextResponse.json([], cached('thin')); // Return empty if entirely failed, no static fallbacks
   }
 }
 

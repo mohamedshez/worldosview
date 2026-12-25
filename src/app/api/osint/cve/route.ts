@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 import { isRateLimited, getClientIp } from '@/lib/ssrf-guard';
 
 // CVE Intelligence — fetches vulnerability details from CIRCL CVE API (free, no key)
@@ -42,7 +43,7 @@ export async function GET(req: Request) {
             modified: data.Modified || null,
             cwe: data.cwe || null,
             source: 'circl',
-          });
+          }, cached('lookup'));
         }
       } catch { /* fall through */ }
 
@@ -52,7 +53,7 @@ export async function GET(req: Request) {
         cvss: null,
         references: [],
         source: 'unavailable',
-      });
+      }, cached('thin'));
     }
 
     const data = await res.json();
@@ -116,7 +117,7 @@ export async function GET(req: Request) {
       published: data.cveMetadata?.datePublished || null,
       modified: data.cveMetadata?.dateUpdated || null,
       source: 'mitre',
-    });
+    }, cached('lookup'));
   } catch {
     return NextResponse.json({ error: 'CVE lookup failed' }, { status: 500 });
   }

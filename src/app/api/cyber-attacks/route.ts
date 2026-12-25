@@ -65,7 +65,7 @@ export async function GET() {
   const now = Date.now();
   if (cachedAttacks && now - cacheTime < CACHE_TTL) {
     return NextResponse.json(cachedAttacks, {
-      headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' },
+      headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=600' },
     });
   }
 
@@ -134,7 +134,7 @@ export async function GET() {
     cacheTime = now;
 
     return NextResponse.json(result, {
-      headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' },
+      headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=600' },
     });
   } catch (error) {
     console.error('[OSIRIS] Cyber attack feed error:', error);

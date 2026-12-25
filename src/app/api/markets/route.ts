@@ -1,5 +1,6 @@
 
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 import { cachedSource } from '@/lib/sourceCache';
 
 /**
@@ -232,9 +233,7 @@ export async function GET(request: Request) {
       scm_alerts,
       count: quotes.length,
       timestamp: new Date().toISOString(),
-    }, {
-      headers: { 'Cache-Control': 'no-store' }, // Prevent caching so alerts update real-time
-    });
+    }, cached(quotes.length ? 'positions' : 'thin'));
   } catch (error) {
     console.error('Markets fetch error:', error);
     return NextResponse.json(

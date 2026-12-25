@@ -585,7 +585,7 @@ docker compose up -d`}</Pre>
                 },
                 {
                   k: 'Caching',
-                  v: 'Routes set their own Cache-Control TTLs: typically 45–60s for fast-moving feeds, up to a day for static reference data. Polling faster than the TTL gains nothing but load. Where a route advertises refreshInterval, use it.',
+                  v: 'Routes set their own Cache-Control TTLs: typically 45–60s for fast-moving feeds, up to a day for static reference data. After a quiet spell the first response may be an older copy, served at once while a fresh one is fetched; check the timestamp if age matters. Polling faster than the TTL gains nothing but load. Where a route advertises refreshInterval, use it.',
                 },
                 {
                   k: 'Rate limits',

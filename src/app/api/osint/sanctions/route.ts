@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 import { isRateLimited, getClientIp } from '@/lib/ssrf-guard';
 import { search, type Schema } from '@/lib/sanctions';
 
@@ -55,7 +56,7 @@ export async function GET(req: Request) {
       matches,
       source: 'U.S. Treasury OFAC Sanctions List Service',
       timestamp: new Date().toISOString(),
-    });
+    }, cached('lookup'));
   } catch (e) {
     return NextResponse.json(
       { error: 'Sanctions lookup failed', detail: e instanceof Error ? e.message : String(e) },

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 
 /**
  * OSIRIS — Air Quality Monitoring API
@@ -62,7 +63,7 @@ export async function GET() {
       stations,
       total: stations.length,
       timestamp: new Date().toISOString(),
-    });
+    }, cached(stations.length ? 'feed' : 'thin'));
   } catch (error) {
     console.error('Air Quality API error:', error);
     return NextResponse.json({ stations: [], error: 'Failed to fetch air quality data' }, { status: 500 });

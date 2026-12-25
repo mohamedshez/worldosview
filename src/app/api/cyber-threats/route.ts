@@ -1,4 +1,37 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
+import { sharedJson } from '@/lib/sharedCache';
+
+const KEV_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * The CISA catalogue is a 2.7 MB file, over the data cache's entry limit, so
+ * only the entries this route can show are kept.
+ */
+const loadKev = sharedJson('cisa-kev-recent-v1', 3600, async () => {
+  const res = await fetch('https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json', {
+    signal: AbortSignal.timeout(6000),
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error(`CISA KEV HTTP ${res.status}`);
+  const all: Record<string, string>[] = (await res.json()).vulnerabilities || [];
+  if (all.length === 0) throw new Error('CISA KEV came back empty');
+  return {
+    total: all.length,
+    vulnerabilities: all
+      .filter(v => Date.now() - new Date(v.dateAdded).getTime() <= KEV_WINDOW_MS)
+      .map(v => ({
+        id: v.cveID,
+        name: v.vulnerabilityName,
+        vendor: v.vendorProject,
+        product: v.product,
+        severity: 'CRITICAL',
+        date: v.dateAdded,
+        due: v.dueDate,
+        source: 'CISA KEV',
+      })),
+  };
+});
 
 // Cyber threat intelligence from public feeds
 // Inspired by WorldMonitor's infrastructure tracking
@@ -7,39 +40,23 @@ export async function GET() {
   try {
     const results: any = { threats: [], stats: {}, timestamp: new Date().toISOString() };
 
+    // Both sources are independent, so they load side by side.
+    const loadCisa = async () => {
     // 1. CISA Known Exploited Vulnerabilities (authoritative US govt source)
     try {
-      const res = await fetch('https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json', { signal: AbortSignal.timeout(15000),
-        
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const recent = (data.vulnerabilities || [])
-          .filter((v: any) => {
-            const added = new Date(v.dateAdded);
-            const daysAgo = (Date.now() - added.getTime()) / (1000 * 60 * 60 * 24);
-            return daysAgo <= 30;
-          })
-          .slice(0, 10)
-          .map((v: any) => ({
-            id: v.cveID,
-            name: v.vulnerabilityName,
-            vendor: v.vendorProject,
-            product: v.product,
-            severity: 'CRITICAL',
-            date: v.dateAdded,
-            due: v.dueDate,
-            source: 'CISA KEV',
-          }));
-        results.threats.push(...recent);
-        results.stats.cisa_total = data.vulnerabilities?.length || 0;
-      }
+      const { vulnerabilities, total } = await loadKev();
+      const recent = vulnerabilities
+        .filter(v => Date.now() - new Date(v.date).getTime() <= KEV_WINDOW_MS)
+        .slice(0, 10);
+      results.threats.push(...recent);
+      results.stats.cisa_total = total;
     } catch (e) { console.warn('[OSIRIS] Suppressed error:', e instanceof Error ? e.message : e); }
+    };
 
+    const loadShadowserver = async () => {
     // 2. Shadowserver honeypot stats (global attack surface)
     try {
-      const res = await fetch('https://dashboard.shadowserver.org/statistics/combined/map/', { signal: AbortSignal.timeout(15000),
-        
+      const res = await fetch('https://dashboard.shadowserver.org/statistics/combined/map/', { signal: AbortSignal.timeout(4000), next: { revalidate: 3600 },
         headers: { 'Accept': 'application/json' },
       });
       if (res.ok) {
@@ -48,12 +65,15 @@ export async function GET() {
     } catch {
       results.stats.shadowserver = 'unavailable';
     }
+    };
+
+    await Promise.all([loadCisa(), loadShadowserver()]);
 
     // 3. Aggregate stats
     results.stats.active_cves = results.threats.length;
     results.stats.threat_level = results.threats.length >= 8 ? 'CRITICAL' : results.threats.length >= 4 ? 'HIGH' : 'ELEVATED';
 
-    return NextResponse.json(results);
+    return NextResponse.json(results, cached(results.stats.cisa_total ? 'slow' : 'thin'));
   } catch {
     return NextResponse.json({ threats: [], stats: {}, error: 'Failed' }, { status: 500 });
   }

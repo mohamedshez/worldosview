@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 import WebSocket from 'ws';
 
 /**
@@ -298,10 +299,5 @@ export async function GET() {
     total_chokepoints: dynamicChokepoints.length,
     total_ships: ships.length,
     timestamp: new Date().toISOString(),
-  }, {
-    headers: { 
-      'Cache-Control': 'no-store, no-cache, must-revalidate',
-      'Pragma': 'no-cache'
-    },
-  });
+  }, cached('live'));
 }

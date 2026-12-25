@@ -1,6 +1,8 @@
 
 import { NextResponse } from 'next/server';
 import { stealthFetch } from '@/lib/stealthFetch';
+import { cached } from '@/lib/cacheHeaders';
+import { sharedJson } from '@/lib/sharedCache';
 
 export const maxDuration = 60;
 
@@ -235,21 +237,21 @@ const CACHE_TTL = 90000;
 // so the budget was gone and the feeds it fell back to were the dead ones above.
 const hasOpenSkyCreds = () =>
   Boolean(process.env.OPENSKY_CLIENT_ID && process.env.OPENSKY_CLIENT_SECRET);
-const openSkyInterval = () => (hasOpenSkyCreds() ? 90000 : 900000);
+const OPENSKY_INTERVAL_S = hasOpenSkyCreds() ? 90 : 900;
 
-// The last good OpenSky snapshot is kept and reused between those calls. On the
-// anonymous interval a refetch is only due every 15 minutes, and rebuilding the
-// payload from adsb.fi alone in between would swing the map between ~10K
-// aircraft and a few hundred every 90s. Reusing the snapshot keeps the aircraft
-// on screen stable; only their age varies, which providers.opensky_age_s reports.
-let osSnapshot: any[] = [];
-let osSnapshotTime = 0;
-let fetchPromise: Promise<any> | null = null;
+// The last OpenSky answer is shared between server instances and reused between
+// calls. Rebuilding the payload from adsb.fi alone in between would swing the
+// map between ~10K aircraft and a few hundred every 90s, and every cold
+// instance would spend quota of its own. Only the aircraft's age varies, which
+// providers.opensky_age_s reports.
+interface OpenSkySnapshot { aircraft: any[]; time: number }
+const NO_SNAPSHOT: OpenSkySnapshot = { aircraft: [], time: 0 };
 
-// Back off from OpenSky after a 429 so the daily quota can reset.
-// Re-poking a limited endpoint on every cache miss keeps the IP throttled.
-let openSkyCooldownUntil = 0;
-const OPENSKY_COOLDOWN = 15 * 60 * 1000; // 15 min
+/** Past this an aircraft is too far from where it was reported to be drawn. */
+const OPENSKY_MAX_AGE = 30 * 60 * 1000;
+
+let lastGoodOpenSky = NO_SNAPSHOT;
+let fetchPromise: Promise<{ total: number }> | null = null;
 
 // OpenSky OAuth2 — optional but recommended for VPS deployments.
 // Without keys: anonymous, works fine on residential IPs. VPS IPs can
@@ -270,7 +272,7 @@ async function getOpenSkyToken(): Promise<string | null> {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: secret }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(4000),
       }
     );
     if (!res.ok) { console.warn('[OSIRIS] OpenSky token failed:', res.status); return null; }
@@ -288,6 +290,92 @@ async function getOpenSkyToken(): Promise<string | null> {
   }
 }
 
+/**
+ * One OpenSky call. A failure is returned, not thrown, so that it is cached for
+ * the same interval as a success: re-poking a limited or unreachable endpoint
+ * on every request keeps the address throttled and makes every visitor wait
+ * for the same timeout.
+ */
+async function fetchOpenSky(): Promise<OpenSkySnapshot> {
+  try {
+    const token = await getOpenSkyToken();
+    // extended=1 appends the ADS-B emitter category as an 18th field. Without
+    // it the state vector is 17 long and s[17] below is silently undefined,
+    // which is what made every category_os test in classifyFlight() dead.
+    // It does not change the credit cost — that is set by the area queried.
+    const res = await stealthFetch('https://opensky-network.org/api/states/all?extended=1', {
+      signal: AbortSignal.timeout(6000),
+      ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+    });
+    if (res.ok) {
+      const states = (await res.json()).states || [];
+      if (states.length > 100) {
+        lastGoodOpenSky = {
+          time: Date.now(),
+          aircraft: states.map((s: any[]) => ({
+            hex: s[0],
+            flight: s[1]?.trim(),
+            lon: s[5],
+            lat: s[6],
+            alt_baro: typeof s[7] === 'number' ? s[7] * 3.28084 : null,
+            gs: typeof s[9] === 'number' ? s[9] * 1.94384 : null,
+            track: s[10],
+            squawk: s[14],
+            category_os: s[17],
+          })),
+        };
+        return lastGoodOpenSky;
+      }
+    } else {
+      // 429 is a spent quota; 401 is a rejected token.
+      console.warn('[OSIRIS] OpenSky returned', res.status);
+      await res.body?.cancel();
+    }
+  } catch (e) {
+    console.warn('[OSIRIS] OpenSky fetch error:', e instanceof Error ? e.message : e);
+  }
+  return isCurrent(lastGoodOpenSky) ? lastGoodOpenSky : NO_SNAPSHOT;
+}
+
+const isCurrent = (s: OpenSkySnapshot) => Date.now() - s.time < OPENSKY_MAX_AGE;
+
+const sharedOpenSky = sharedJson('opensky-states-v1', OPENSKY_INTERVAL_S, fetchOpenSky);
+
+async function openSkySnapshot(): Promise<OpenSkySnapshot> {
+  const shared = await sharedOpenSky();
+  const best = shared.time >= lastGoodOpenSky.time ? shared : lastGoodOpenSky;
+  if (isCurrent(best)) return best;
+  // After a quiet spell the shared copy can be hours old. It is worth one short
+  // wait for real positions, but only if OpenSky was answering last time.
+  return shared.time > 0 ? fetchOpenSky() : NO_SNAPSHOT;
+}
+
+// adsb.fi's geographic endpoint, swept only when OpenSky gives nothing. It has
+// to be paced at ~1 request a second, so 30 regions take ~33s: that runs behind
+// the response and its result is used by later requests. On Vercel a function is
+// frozen once it has answered, and the shared addresses there get empty replies
+// from this endpoint anyway, so the sweep is only for long-running servers.
+const SWEEP_INTERVAL = 15 * 60 * 1000;
+let regional: OpenSkySnapshot = NO_SNAPSHOT;
+let lastSweep = 0;
+
+function startRegionalSweep() {
+  if (process.env.VERCEL || Date.now() - lastSweep < SWEEP_INTERVAL) return;
+  lastSweep = Date.now();
+  console.warn('[OSIRIS] no OpenSky snapshot — sweeping adsb.fi regions in the background');
+  void (async () => {
+    const aircraft: any[] = [];
+    for (const r of REGIONS) {
+      aircraft.push(...await fetchAdsbFiRegion(r.lat, r.lon));
+      await new Promise(resolve => setTimeout(resolve, ADSBFI_GAP_MS));
+    }
+    if (aircraft.length > 0) regional = { aircraft, time: Date.now() };
+  })();
+}
+
+/** A sparse map is a provider problem: cache it only long enough to recover. */
+const flightCache = (data: { total: number }) => cached(data.total < 100 ? 'thin' : 'positions');
+
 function ingestAc(raw: any[], into: any[], seen: Set<string>, provider?: 'adsb.fi' | 'opensky') {
   for (const ac of raw) {
     const hex = (ac.hex || '').toLowerCase().trim();
@@ -302,17 +390,13 @@ export async function GET() {
   const now = Date.now();
 
   if (cachedData && now - lastFetchTime < CACHE_TTL) {
-    return NextResponse.json(cachedData, {
-      headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' },
-    });
+    return NextResponse.json(cachedData, flightCache(cachedData));
   }
 
   if (fetchPromise) {
     try {
       const data = await fetchPromise;
-      return NextResponse.json(data, {
-        headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' },
-      });
+      return NextResponse.json(data, flightCache(data));
     } catch {
       return NextResponse.json({ error: 'Failed to fetch flight data' }, { status: 500 });
     }
@@ -330,23 +414,9 @@ export async function GET() {
     // instead of sum. The military feed runs every cycle regardless of OpenSky
     // status and is always current, so military traffic stays live even while an
     // anonymous OpenSky snapshot is waiting out its interval.
-    const skipOpenSky =
-      Date.now() < openSkyCooldownUntil ||
-      Date.now() - osSnapshotTime < openSkyInterval();
-    const token = skipOpenSky ? null : await getOpenSkyToken();
-    const osInit: RequestInit = token
-      ? { signal: AbortSignal.timeout(30000), headers: { Authorization: `Bearer ${token}` } }
-      : { signal: AbortSignal.timeout(30000) };
-
     const [milRes, osRes] = await Promise.allSettled([
-      stealthFetch(`${ADSBFI_BASE}/mil`, { signal: AbortSignal.timeout(15000) }),
-      skipOpenSky
-        ? Promise.reject(new Error('OpenSky in cooldown'))
-        // extended=1 appends the ADS-B emitter category as an 18th field. Without
-        // it the state vector is 17 long and s[17] below is silently undefined,
-        // which is what made every category_os test in classifyFlight() dead.
-        // It does not change the credit cost — that is set by the area queried.
-        : stealthFetch('https://opensky-network.org/api/states/all?extended=1', osInit),
+      stealthFetch(`${ADSBFI_BASE}/mil`, { signal: AbortSignal.timeout(4000) }),
+      openSkySnapshot(),
     ]);
 
     // Drain the military feed — parse on ok, discard the body otherwise to free the connection.
@@ -365,60 +435,14 @@ export async function GET() {
     }
     const milCount = allRaw.length;
 
-    // Refresh the OpenSky snapshot when one was due; otherwise the existing one
-    // carries over untouched.
-    if (osRes.status === 'fulfilled') {
-      if (osRes.value.status === 429) {
-        openSkyCooldownUntil = Date.now() + OPENSKY_COOLDOWN;
-        console.warn('[OSIRIS] OpenSky 429 — cooling down 15 min');
-        await osRes.value.body?.cancel();
-      } else if (osRes.value.ok) {
-        try {
-          const data = await osRes.value.json();
-          const states = data.states || [];
-          if (states.length > 100) {
-            osSnapshot = states.map((s: any[]) => ({
-              hex: s[0],
-              flight: s[1]?.trim(),
-              lon: s[5],
-              lat: s[6],
-              alt_baro: typeof s[7] === 'number' ? s[7] * 3.28084 : null,
-              gs: typeof s[9] === 'number' ? s[9] * 1.94384 : null,
-              track: s[10],
-              squawk: s[14],
-              category_os: s[17],
-              source_provider: 'opensky',
-            }));
-            osSnapshotTime = Date.now();
-          }
-        } catch (e) {
-          console.warn('[OSIRIS] OpenSky parse error:', e);
-        }
-      } else {
-        // A rejected token surfaces here as a 401 — previously discarded silently.
-        console.warn('[OSIRIS] OpenSky returned', osRes.value.status);
-        await osRes.value.body?.cancel();
-      }
-    }
+    const openSky = osRes.status === 'fulfilled' ? osRes.value : NO_SNAPSHOT;
+    ingestAc(openSky.aircraft, allRaw, seenHex, 'opensky');
+    const openSkyWorked = openSky.aircraft.length > 0;
 
-    ingestAc(osSnapshot, allRaw, seenHex, 'opensky');
-    const openSkyWorked = osSnapshot.length > 0;
-
-    // ── Phase 3: Regional sweep — last resort only ────────────────────────────
-    // Runs only when there is no OpenSky snapshot at all, never as the steady
-    // state. adsb.fi's geographic endpoint is metered far more tightly than its
-    // /mil feed and answers 200 with an empty ac[] once that budget is spent
-    // rather than 429, so sweeping it every cycle would quietly exhaust it and
-    // look like empty airspace. Paced at ~1 req/s; 30 regions ≈ 33s, inside the
-    // 60s maxDuration above.
     if (!openSkyWorked) {
       source = 'regional';
-      console.warn('[OSIRIS] no OpenSky snapshot — falling back to adsb.fi regional sweep');
-
-      for (const r of REGIONS) {
-        ingestAc(await fetchAdsbFiRegion(r.lat, r.lon), allRaw, seenHex, 'adsb.fi');
-        await new Promise(resolve => setTimeout(resolve, ADSBFI_GAP_MS));
-      }
+      startRegionalSweep();
+      if (isCurrent(regional)) ingestAc(regional.aircraft, allRaw, seenHex, 'adsb.fi');
 
       if (allRaw.length === 0) {
         console.error(
@@ -467,9 +491,9 @@ export async function GET() {
       providers: {
         adsbfi_mil:      milCount,
         adsbfi_regional: openSkyWorked ? 0 : allRaw.length - milCount,
-        opensky:         osSnapshot.length,
+        opensky:         openSky.aircraft.length,
         opensky_auth:    hasOpenSkyCreds(),
-        opensky_age_s:   osSnapshotTime ? Math.round((Date.now() - osSnapshotTime) / 1000) : null,
+        opensky_age_s:   openSky.time ? Math.round((Date.now() - openSky.time) / 1000) : null,
       },
       timestamp:          new Date().toISOString(),
     };
@@ -480,11 +504,7 @@ export async function GET() {
     cachedData = data;
     lastFetchTime = Date.now();
     fetchPromise = null;
-    return NextResponse.json(data, {
-      headers: {
-        'Cache-Control': data.total < 100 ? 'no-store, max-age=0' : 'public, s-maxage=30, stale-while-revalidate=60',
-      },
-    });
+    return NextResponse.json(data, flightCache(data));
   } catch (error) {
     console.error('[OSIRIS] Flight fetch error:', error);
     fetchPromise = null;

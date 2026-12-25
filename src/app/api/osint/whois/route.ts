@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 import { safeFetch, isRateLimited, getClientIp } from '@/lib/ssrf-guard';
 import { matchExact, type SanctionEntry } from '@/lib/sanctions';
 
@@ -108,7 +109,7 @@ export async function GET(req: Request) {
         : null;
     } catch (e) { console.warn('[OSIRIS] Sanctions cross-check failed:', e instanceof Error ? e.message : e); }
 
-    return NextResponse.json(results);
+    return NextResponse.json(results, cached('lookup'));
   } catch {
     return NextResponse.json({ error: 'WHOIS lookup failed' }, { status: 500 });
   }

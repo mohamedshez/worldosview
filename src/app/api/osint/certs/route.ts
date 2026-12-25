@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 import { isRateLimited, getClientIp } from '@/lib/ssrf-guard';
 
 // Certificate Transparency lookup via crt.sh (free, no key)
@@ -23,7 +24,7 @@ export async function GET(req: Request) {
     });
 
     if (!res.ok) {
-      return NextResponse.json({ domain, certificates: [], error: 'crt.sh unavailable' });
+      return NextResponse.json({ domain, certificates: [], error: 'crt.sh unavailable' }, cached('thin'));
     }
 
     const certs = await res.json();
@@ -63,7 +64,7 @@ export async function GET(req: Request) {
       total_certs: certs.length,
       unique_subdomains: subdomains.size,
       timestamp: new Date().toISOString(),
-    });
+    }, cached('lookup'));
   } catch {
     return NextResponse.json({ domain, certificates: [], subdomains: [], error: 'Lookup failed' }, { status: 500 });
   }

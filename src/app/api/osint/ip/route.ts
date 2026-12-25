@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 import { isRateLimited, getClientIp } from '@/lib/ssrf-guard';
-import { matchExact, type SanctionEntry } from '@/lib/sanctions';
+import { indexSize, matchExact, type SanctionEntry } from '@/lib/sanctions';
 
 // IP Geolocation + Reputation — combines multiple free sources.
 // Cross-checks the ASN owner / ISP / org strings against the OFAC SDN
@@ -24,6 +25,10 @@ export async function GET(req: Request) {
 
   try {
     const results: any = { ip, timestamp: new Date().toISOString() };
+
+    // Start loading the sanctions index now, so that a cold instance does not
+    // add that wait on top of the geolocation call. Failure is handled below.
+    void indexSize().catch(() => {});
 
     // 1. ip-api.com — geolocation (free, no key)
     try {
@@ -77,7 +82,9 @@ export async function GET(req: Request) {
         : null;
     } catch (e) { console.warn('[OSIRIS] Sanctions cross-check failed:', e instanceof Error ? e.message : e); }
 
-    return NextResponse.json(results);
+    // A missing half is an upstream failure, not an answer worth keeping.
+    const complete = results.geo && results.sanctions_match !== undefined;
+    return NextResponse.json(results, cached(complete ? 'lookup' : 'thin'));
   } catch {
     return NextResponse.json({ error: 'IP lookup failed' }, { status: 500 });
   }

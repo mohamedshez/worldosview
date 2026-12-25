@@ -1,5 +1,6 @@
 
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 
 /**
  * OSIRIS — Space Weather API
@@ -75,7 +76,7 @@ export async function GET() {
       alerts,
       solar_flares: flares,
       timestamp: new Date().toISOString(),
-    });
+    }, cached(kpRes.status === 'fulfilled' ? 'feed' : 'thin'));
   } catch (error) {
     console.error('Space Weather API error:', error);
     return NextResponse.json({

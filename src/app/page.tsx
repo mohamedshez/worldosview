@@ -623,7 +623,7 @@ export default function Dashboard() {
     }
     // CCTV
     if (activeLayers.cctv && !layerFetchedRef.current.has('cctv')) {
-      fetchEndpoint(`/api/cctv?region=all&limit=5000&_t=${Date.now()}`);
+      fetchEndpoint('/api/cctv?region=all&limit=5000');
       layerFetchedRef.current.add('cctv');
     }
     // Maritime

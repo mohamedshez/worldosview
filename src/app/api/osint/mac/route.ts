@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -28,9 +29,9 @@ export async function GET(req: Request) {
         vendor: data.company || 'Unknown',
         address: data.address || '',
         prefix: data.macPrefix || cleanMac.slice(0, 8)
-      });
+      }, cached('lookup'));
     } else {
-      return NextResponse.json({ mac: cleanMac, vendor: 'Not Found' });
+      return NextResponse.json({ mac: cleanMac, vendor: 'Not Found' }, cached('lookup'));
     }
   } catch (error: any) {
     return NextResponse.json({ error: 'MAC lookup failed', detail: error.message }, { status: 502 });

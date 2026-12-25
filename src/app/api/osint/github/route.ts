@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -32,7 +33,7 @@ export async function GET(req: Request) {
       created_at: userData.created_at,
       avatar_url: userData.avatar_url,
       recent_repos: Array.isArray(reposData) ? reposData.map((r: any) => ({ name: r.name, language: r.language, updated: r.updated_at })) : []
-    });
+    }, cached(reposRes.ok ? 'lookup' : 'thin'));
   } catch (error: any) {
     return NextResponse.json({ error: 'GitHub lookup failed', detail: error.message }, { status: 502 });
   }
