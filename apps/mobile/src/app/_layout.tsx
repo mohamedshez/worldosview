@@ -4,7 +4,7 @@ import Head from 'expo-router/head';
 import { StatusBar } from 'expo-status-bar';
 import { Bookmark, Map, Newspaper, Search, Settings } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { useIntelStore } from '@/store/intel-store';
@@ -43,13 +43,16 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <QueryClientProvider client={queryClient}>
-        <Head>
-          <title>WorldOSView Mobile</title>
-          <meta
-            name="description"
-            content="WorldOSView mobile open-source intelligence workspace"
-          />
-        </Head>
+        {/* On iOS, Head sets up Handoff, which this app does not use. */}
+        {Platform.OS === 'web' && (
+          <Head>
+            <title>WorldOSView Mobile</title>
+            <meta
+              name="description"
+              content="WorldOSView mobile open-source intelligence workspace"
+            />
+          </Head>
+        )}
         <StoreBootstrap>
           <StatusBar style="light" />
           <Tabs
