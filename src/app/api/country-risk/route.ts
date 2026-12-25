@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 
 // Country Intelligence Index — composite risk from earthquakes, conflicts, instability
 // Inspired by WorldMonitor's 12-signal risk scoring
@@ -66,7 +67,7 @@ export async function GET() {
     // Enrich risk with live earthquake proximity
     const quakeRisks: Record<string, number> = {};
     try {
-      const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson', { signal: AbortSignal.timeout(15000),  });
+      const res = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson', { signal: AbortSignal.timeout(4000), next: { revalidate: 300 } });
       if (res.ok) {
         const data = await res.json();
         // Count significant quakes per rough region
@@ -96,7 +97,7 @@ export async function GET() {
       open_exchanges: exchangeStatus.filter(e => e.open).length,
       total_exchanges: exchangeStatus.length,
       timestamp: new Date().toISOString(),
-    });
+    }, cached('feed'));
   } catch (err) {
     return NextResponse.json({ countries: [], exchanges: [], error: 'Failed' }, { status: 500 });
   }

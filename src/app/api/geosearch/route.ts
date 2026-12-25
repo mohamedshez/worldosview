@@ -190,7 +190,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json(
       { results },
-      { headers: { 'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=1800' } },
+      { headers: { 'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=86400' } },
     );
   } catch (error) {
     console.error('[WorldOSView] Geosearch error:', error);

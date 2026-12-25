@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 
 /**
  * OSIRIS — SCM Supplier Risk Overlay
@@ -28,7 +29,7 @@ const SUPPLIERS = [
   { id: 'sup-panasonic-nevada', name: 'Panasonic Giga (Tier 1)', city: 'Sparks', country: 'US', lat: 39.539, lng: -119.439, category: 'Battery' },
 ];
 
-export async function GET() {
+export async function GET(request: Request) {
   const dynamicSuppliers = [...SUPPLIERS].map(s => ({ ...s, risk_level: 'NORMAL', active_threats: [] as string[] }));
 
   // Fast distance approximation (km)
@@ -38,55 +39,46 @@ export async function GET() {
     return Math.sqrt(dx * dx + dy * dy) * 111.32;
   };
 
-  try {
-    // 1. Fetch Earthquakes
-    const eqRes = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson', { signal: AbortSignal.timeout(5000) });
-    if (eqRes.ok) {
-      const eqData = await eqRes.json();
-      const earthquakes = eqData.features || [];
-      dynamicSuppliers.forEach(sup => {
-        const nearbyEq = earthquakes.filter((eq: any) => {
-          const [lng, lat] = eq.geometry.coordinates;
-          return getDistanceKm(sup.lat, sup.lng, lat, lng) < 150; // 150km impact zone
-        });
-        if (nearbyEq.length > 0) {
-          sup.risk_level = 'CRITICAL';
-          sup.active_threats.push(`SEISMIC SHOCK (M${Math.max(...nearbyEq.map((eq: any) => eq.properties.mag)).toFixed(1)})`);
-        }
-      });
-    }
+  const origin = new URL(request.url).origin;
+  const load = async (url: string) => {
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000), next: { revalidate: 300 } });
+    if (!res.ok) throw new Error(`${url} responded ${res.status}`);
+    return res.json();
+  };
 
-    // 2. Fetch Active Fires (NASA FIRMS mock proxy from local or direct)
-    // For performance, we'll fetch from the local fires endpoint since it already aggregates FIRMS
-    const fireRes = await fetch('http://127.0.0.1:3000/api/fires', { signal: AbortSignal.timeout(5000) });
-    if (fireRes.ok) {
-      const fireData = await fireRes.json();
-      const fires = fireData.data || [];
-      dynamicSuppliers.forEach(sup => {
-        const nearbyFires = fires.filter((f: any) => getDistanceKm(sup.lat, sup.lng, f.lat, f.lng) < 50); // 50km fire zone
-        if (nearbyFires.length > 0) {
-          if (sup.risk_level === 'NORMAL') sup.risk_level = 'HIGH';
-          sup.active_threats.push(`WILDFIRE PROXIMITY (${nearbyFires.length} hotspots)`);
-        }
-      });
-    }
+  // The three overlays are independent: load them together, and let one fail
+  // without losing the other two.
+  const [quakeRes, fireRes, alertRes] = await Promise.allSettled([
+    load('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson'),
+    load(`${origin}/api/fires`),
+    load(`${origin}/api/gdelt`),
+  ]);
+  for (const r of [quakeRes, fireRes, alertRes]) {
+    if (r.status === 'rejected') console.error('SCM Risk overlay error:', r.reason);
+  }
+  const earthquakes = quakeRes.status === 'fulfilled' ? quakeRes.value.features || [] : [];
+  const fires = fireRes.status === 'fulfilled' ? fireRes.value.fires || [] : [];
+  // Despite its name /api/gdelt carries GDACS disaster alerts, not conflicts.
+  const alerts = alertRes.status === 'fulfilled' ? alertRes.value.events || [] : [];
 
-    // 3. Fetch Conflict Zones (GDELT)
-    const gdeltRes = await fetch('http://127.0.0.1:3000/api/gdelt', { signal: AbortSignal.timeout(5000) });
-    if (gdeltRes.ok) {
-      const gdeltData = await gdeltRes.json();
-      const conflicts = gdeltData.events || [];
-      dynamicSuppliers.forEach(sup => {
-        const nearbyConflicts = conflicts.filter((c: any) => getDistanceKm(sup.lat, sup.lng, c.lat, c.lng) < 100);
-        if (nearbyConflicts.length > 0) {
-          sup.risk_level = 'CRITICAL';
-          sup.active_threats.push(`ARMED CONFLICT / RIOT`);
-        }
-      });
+  for (const sup of dynamicSuppliers) {
+    const nearbyFires = fires.filter((f: any) => getDistanceKm(sup.lat, sup.lng, f.lat, f.lng) < 50);
+    if (nearbyFires.length > 0) {
+      sup.risk_level = 'HIGH';
+      sup.active_threats.push(`WILDFIRE PROXIMITY (${nearbyFires.length} hotspots)`);
     }
-
-  } catch (e) {
-    console.error("SCM Risk overlay error:", e);
+    const nearbyQuakes = earthquakes.filter((eq: any) => {
+      const [lng, lat] = eq.geometry.coordinates;
+      return getDistanceKm(sup.lat, sup.lng, lat, lng) < 150;
+    });
+    if (nearbyQuakes.length > 0) {
+      sup.risk_level = 'CRITICAL';
+      sup.active_threats.push(`SEISMIC SHOCK (M${Math.max(...nearbyQuakes.map((eq: any) => eq.properties.mag)).toFixed(1)})`);
+    }
+    if (alerts.some((a: any) => getDistanceKm(sup.lat, sup.lng, a.lat, a.lng) < 100)) {
+      sup.risk_level = 'CRITICAL';
+      sup.active_threats.push('DISASTER ALERT');
+    }
   }
 
   return NextResponse.json({
@@ -94,7 +86,5 @@ export async function GET() {
     total: dynamicSuppliers.length,
     critical_count: dynamicSuppliers.filter(s => s.risk_level === 'CRITICAL').length,
     timestamp: new Date().toISOString(),
-  }, {
-    headers: { 'Cache-Control': 'no-store' },
-  });
+  }, cached(quakeRes.status === 'fulfilled' ? 'feed' : 'thin'));
 }

@@ -76,7 +76,7 @@ export const API_GROUPS: ApiGroup[] = [
           'Fans out to the heavy feeds in parallel and returns only the counts — roughly 100 bytes instead of 10 MB of GeoJSON.',
         returns: ['stats', 'timestamp'],
         notes:
-          '`stats` contains `flights`, `sats`, `cctv`, `weather`, `nuclear`, `incidents`. Cached `s-maxage=30, stale-while-revalidate=60`, so 10k concurrent dashboard boots collapse into one upstream fetch per minute.',
+          '`stats` contains `flights`, `sats`, `cctv`, `weather`, `nuclear`, `incidents`. Cached `s-maxage=60, stale-while-revalidate=3600`, so 10k concurrent dashboard boots collapse into one upstream fetch per minute.',
       },
     ],
   },

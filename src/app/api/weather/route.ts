@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
+import { sharedJson } from '@/lib/sharedCache';
 import { stealthFetch } from '@/lib/stealthFetch';
 
 /**
@@ -143,136 +145,155 @@ function parseGdacsRss(xml: string): WeatherEvent[] {
   return events;
 }
 
+interface WeatherSnapshot { events: WeatherEvent[]; timestamp: string }
+
+/** Whatever the last incomplete attempt did collect. */
+let partial: WeatherSnapshot | null = null;
+
+// The merged list is shared rather than the raw downloads: stealthFetch sends
+// different headers every time, so its responses never match a cached one.
+const loadWeather = sharedJson<WeatherSnapshot>('weather-events-v1', 5 * 60, async () => {
+  const [eonetRes, nwsRes, gdacsRes] = await Promise.allSettled([
+    stealthFetch('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=100', {
+      signal: AbortSignal.timeout(6000),
+    }),
+    fetch('https://api.weather.gov/alerts/active?status=actual&message_type=alert', {
+      headers: {
+        Accept: 'application/geo+json',
+        'User-Agent': 'OSIRIS Severe Weather Layer',
+      },
+      signal: AbortSignal.timeout(6000),
+    }),
+    stealthFetch('https://www.gdacs.org/xml/rss.xml', {
+      signal: AbortSignal.timeout(6000),
+    }),
+  ]);
+
+  const events: WeatherEvent[] = [];
+  let answered = 0;
+
+  if (eonetRes.status === 'fulfilled' && eonetRes.value.ok) {
+    try {
+      const data = (await eonetRes.value.json()) as EonetResponse;
+      answered++;
+
+      for (const event of data.events || []) {
+        const geom = event.geometry && event.geometry.length > 0 ? event.geometry[event.geometry.length - 1] : null;
+        if (!geom || geom.type !== 'Point' || !geom.coordinates) continue;
+
+        const category = event.categories?.[0]?.id || 'unknown';
+
+        // We already track wildfires via FIRMS, so we skip EONET wildfires
+        if (category === 'wildfires') continue;
+
+        let typeLabel = 'Event';
+        let icon = 'alert';
+        let severity: Severity = 'low';
+
+        if (category === 'severeStorms') {
+          typeLabel = 'Severe Storm';
+          icon = 'cyclone';
+          severity = 'high';
+        } else if (category === 'volcanoes') {
+          typeLabel = 'Volcano Eruption';
+          icon = 'volcano';
+          severity = 'high';
+        } else if (category === 'seaIce') {
+          typeLabel = 'Iceberg / Sea Ice';
+          icon = 'ice';
+          severity = 'medium';
+        } else if (category === 'earthquakes') {
+          continue;
+        } else {
+          typeLabel = event.categories?.[0]?.title || 'Anomaly';
+        }
+
+        events.push({
+          id: `eonet-${event.id}`,
+          title: event.title,
+          category,
+          type: typeLabel,
+          icon,
+          severity,
+          lat: geom.coordinates[1],
+          lng: geom.coordinates[0],
+          date: geom.date,
+          source: event.sources?.[0]?.url || 'NASA EONET',
+          provider: 'NASA EONET',
+        });
+      }
+    } catch (error) {
+      console.error('NASA EONET normalization error:', error);
+    }
+  }
+
+  if (nwsRes.status === 'fulfilled' && nwsRes.value.ok) {
+    try {
+      const data = (await nwsRes.value.json()) as NwsResponse;
+      answered++;
+
+      for (const feature of data.features || []) {
+        const props = feature.properties || {};
+        const coords = getRepresentativePoint(feature.geometry);
+        if (!coords) continue;
+
+        events.push({
+          id: `nws-${props.id || props['@id'] || props.event || coords.lat}`,
+          title: props.headline || props.event || 'NWS Weather Alert',
+          category: 'weatherAlerts',
+          type: props.event || 'Weather Alert',
+          icon: 'weather',
+          severity: normalizeNwsSeverity(props.severity),
+          lat: coords.lat,
+          lng: coords.lng,
+          date: props.effective || props.sent,
+          expires: props.expires,
+          area: props.areaDesc,
+          source: props['@id'] || 'https://api.weather.gov/alerts/active',
+          provider: 'NOAA/NWS',
+        });
+      }
+    } catch (error) {
+      console.error('NOAA/NWS normalization error:', error);
+    }
+  }
+
+  if (gdacsRes.status === 'fulfilled' && gdacsRes.value.ok) {
+    try {
+      const xml = await gdacsRes.value.text();
+      events.push(...parseGdacsRss(xml));
+      answered++;
+    } catch (error) {
+      console.error('GDACS normalization error:', error);
+    }
+  }
+
+  const snapshot = { events, timestamp: new Date().toISOString() };
+  if (answered < 3) {
+    partial = answered > 0 ? snapshot : null;
+    throw new Error(`only ${answered} of 3 weather providers answered`);
+  }
+  return snapshot;
+});
+
 export async function GET() {
-  try {
-    const [eonetRes, nwsRes, gdacsRes] = await Promise.allSettled([
-      stealthFetch('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=100', {
-        signal: AbortSignal.timeout(10000),
-      }),
-      fetch('https://api.weather.gov/alerts/active?status=actual&message_type=alert', {
-        headers: {
-          Accept: 'application/geo+json',
-          'User-Agent': 'OSIRIS Severe Weather Layer',
-        },
-        signal: AbortSignal.timeout(10000),
-      }),
-      stealthFetch('https://www.gdacs.org/xml/rss.xml', {
-        signal: AbortSignal.timeout(10000),
-      }),
-    ]);
-
-    const events: WeatherEvent[] = [];
-    let providerSucceeded = false;
-
-    if (eonetRes.status === 'fulfilled' && eonetRes.value.ok) {
-      try {
-        const data = (await eonetRes.value.json()) as EonetResponse;
-        providerSucceeded = true;
-
-        for (const event of data.events || []) {
-          const geom = event.geometry && event.geometry.length > 0 ? event.geometry[event.geometry.length - 1] : null;
-          if (!geom || geom.type !== 'Point' || !geom.coordinates) continue;
-
-          const category = event.categories?.[0]?.id || 'unknown';
-
-          // We already track wildfires via FIRMS, so we skip EONET wildfires
-          if (category === 'wildfires') continue;
-
-          let typeLabel = 'Event';
-          let icon = 'alert';
-          let severity: Severity = 'low';
-
-          if (category === 'severeStorms') {
-            typeLabel = 'Severe Storm';
-            icon = 'cyclone';
-            severity = 'high';
-          } else if (category === 'volcanoes') {
-            typeLabel = 'Volcano Eruption';
-            icon = 'volcano';
-            severity = 'high';
-          } else if (category === 'seaIce') {
-            typeLabel = 'Iceberg / Sea Ice';
-            icon = 'ice';
-            severity = 'medium';
-          } else if (category === 'earthquakes') {
-            continue;
-          } else {
-            typeLabel = event.categories?.[0]?.title || 'Anomaly';
-          }
-
-          events.push({
-            id: `eonet-${event.id}`,
-            title: event.title,
-            category,
-            type: typeLabel,
-            icon,
-            severity,
-            lat: geom.coordinates[1],
-            lng: geom.coordinates[0],
-            date: geom.date,
-            source: event.sources?.[0]?.url || 'NASA EONET',
-            provider: 'NASA EONET',
-          });
-        }
-      } catch (error) {
-        console.error('NASA EONET normalization error:', error);
-      }
-    }
-
-    if (nwsRes.status === 'fulfilled' && nwsRes.value.ok) {
-      try {
-        const data = (await nwsRes.value.json()) as NwsResponse;
-        providerSucceeded = true;
-
-        for (const feature of data.features || []) {
-          const props = feature.properties || {};
-          const coords = getRepresentativePoint(feature.geometry);
-          if (!coords) continue;
-
-          events.push({
-            id: `nws-${props.id || props['@id'] || props.event || coords.lat}`,
-            title: props.headline || props.event || 'NWS Weather Alert',
-            category: 'weatherAlerts',
-            type: props.event || 'Weather Alert',
-            icon: 'weather',
-            severity: normalizeNwsSeverity(props.severity),
-            lat: coords.lat,
-            lng: coords.lng,
-            date: props.effective || props.sent,
-            expires: props.expires,
-            area: props.areaDesc,
-            source: props['@id'] || 'https://api.weather.gov/alerts/active',
-            provider: 'NOAA/NWS',
-          });
-        }
-      } catch (error) {
-        console.error('NOAA/NWS normalization error:', error);
-      }
-    }
-
-    if (gdacsRes.status === 'fulfilled' && gdacsRes.value.ok) {
-      try {
-        const xml = await gdacsRes.value.text();
-        events.push(...parseGdacsRss(xml));
-        providerSucceeded = true;
-      } catch (error) {
-        console.error('GDACS normalization error:', error);
-      }
-    }
-
-    if (!providerSucceeded) {
-      return NextResponse.json({ events: [], error: 'Failed to fetch weather data' }, { status: 500 });
-    }
-
-    return NextResponse.json({
-      events,
-      total: events.length,
-      timestamp: new Date().toISOString(),
-    });
-  } catch (error) {
-    console.error('Weather API error:', error);
+  let complete = true;
+  const snapshot = await loadWeather().catch(e => {
+    complete = false;
+    console.warn('[OSIRIS] weather incomplete:', e instanceof Error ? e.message : e);
+    return partial;
+  });
+  if (!snapshot) {
     return NextResponse.json({ events: [], error: 'Failed to fetch weather data' }, { status: 500 });
   }
+
+  // A shared copy can outlive an alert, so expired ones are dropped on the way out.
+  const events = snapshot.events.filter(e => !e.expires || !(Date.parse(e.expires) < Date.now()));
+  return NextResponse.json({
+    events,
+    total: events.length,
+    timestamp: snapshot.timestamp,
+  }, cached(complete ? 'feed' : 'thin'));
 }
 
 function normalizeNwsSeverity(severity?: string): Severity {

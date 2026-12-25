@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 import { isRateLimited, getClientIp } from '@/lib/ssrf-guard';
 
 // DNS Lookup via Google DNS-over-HTTPS (free, no key)
@@ -59,7 +60,7 @@ export async function GET(req: Request) {
       total_records: Object.values(results.records).flat().length,
     };
 
-    return NextResponse.json(results);
+    return NextResponse.json(results, cached('lookup'));
   } catch {
     return NextResponse.json({ error: 'DNS lookup failed' }, { status: 500 });
   }

@@ -54,7 +54,7 @@ export async function GET(req: Request) {
     const intel = await analyseAddress(address, (chainParam as Chain) || undefined);
     return NextResponse.json(
       { ...intel, capabilities: capabilities(), timestamp: new Date().toISOString() },
-      { headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' } }
+      { headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=3600' } }
     );
   } catch (e) {
     console.error('[OSIRIS] crypto intel failed:', e);

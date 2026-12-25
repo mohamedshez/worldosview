@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 
 export const maxDuration = 60;
 
@@ -19,56 +20,35 @@ export async function GET(req: Request) {
   try {
     const origin = new URL(req.url).origin;
 
-    // Fetch all internal APIs in parallel (they have their own Cache-Control TTLs)
-    const [flightsRes, satsRes, cctvRes, weatherRes, infraRes, gdeltRes] = await Promise.allSettled([
-      fetch(`${origin}/api/flights`, { signal: AbortSignal.timeout(20000), next: { revalidate: 45 } }),
-      fetch(`${origin}/api/satellites`, { signal: AbortSignal.timeout(20000), next: { revalidate: 3600 } }),
-      fetch(`${origin}/api/cctv`, { signal: AbortSignal.timeout(20000), next: { revalidate: 3600 } }),
-      fetch(`${origin}/api/weather`, { signal: AbortSignal.timeout(20000), next: { revalidate: 300 } }),
-      fetch(`${origin}/api/infrastructure`, { signal: AbortSignal.timeout(20000), next: { revalidate: 86400 } }),
-      fetch(`${origin}/api/gdelt`, { signal: AbortSignal.timeout(20000), next: { revalidate: 300 } })
+    // A feed that is slow or failing counts as 0 and must not take the other
+    // counts down with it. That includes a timeout part-way through the body.
+    let complete = true;
+    const count = async (path: string, lists: string[], revalidate?: number): Promise<number> => {
+      try {
+        const res = await fetch(`${origin}/api/${path}`, {
+          signal: AbortSignal.timeout(4000),
+          ...(revalidate && { next: { revalidate } }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        return lists.reduce((total, list) => total + (data[list]?.length || 0), 0);
+      } catch (e) {
+        complete = false;
+        console.warn(`[OSIRIS] stats: ${path} did not answer:`, e instanceof Error ? e.message : e);
+        return 0;
+      }
+    };
+
+    // All in parallel. The CDN keeps each of these; the first two are also too
+    // large for the data cache, which takes entries up to 2 MB.
+    const [flights, sats, cctv, weather, nuclear, incidents] = await Promise.all([
+      count('flights', ['commercial_flights', 'private_flights', 'private_jets', 'military_flights']),
+      count('satellites', ['satellites']),
+      count('cctv', ['cameras']),
+      count('weather', ['events'], 300),
+      count('infrastructure', ['infrastructure'], 86400),
+      count('gdelt', ['events'], 300),
     ]);
-
-    let flights = 0;
-    let sats = 0;
-    let cctv = 0;
-    let weather = 0;
-    let nuclear = 0;
-    let incidents = 0;
-
-    // Safely parse counts
-    if (flightsRes.status === 'fulfilled' && flightsRes.value.ok) {
-      const data = await flightsRes.value.json();
-      flights = (data.commercial_flights?.length || 0) + 
-                (data.private_flights?.length || 0) + 
-                (data.private_jets?.length || 0) + 
-                (data.military_flights?.length || 0);
-    }
-
-    if (satsRes.status === 'fulfilled' && satsRes.value.ok) {
-      const data = await satsRes.value.json();
-      sats = data.satellites?.length || 0;
-    }
-
-    if (cctvRes.status === 'fulfilled' && cctvRes.value.ok) {
-      const data = await cctvRes.value.json();
-      cctv = data.cameras?.length || 0;
-    }
-
-    if (weatherRes.status === 'fulfilled' && weatherRes.value.ok) {
-      const data = await weatherRes.value.json();
-      weather = data.events?.length || 0;
-    }
-
-    if (infraRes.status === 'fulfilled' && infraRes.value.ok) {
-      const data = await infraRes.value.json();
-      nuclear = data.infrastructure?.length || 0;
-    }
-
-    if (gdeltRes.status === 'fulfilled' && gdeltRes.value.ok) {
-        const data = await gdeltRes.value.json();
-        incidents = data.events?.length || 0;
-    }
 
     return NextResponse.json({
       stats: {
@@ -80,11 +60,7 @@ export async function GET(req: Request) {
         incidents
       },
       timestamp: new Date().toISOString()
-    }, {
-      headers: {
-        'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60',
-      }
-    });
+    }, cached(complete ? 'feed' : 'thin'));
 
   } catch (error) {
     console.error('Stats aggregation failed:', error);

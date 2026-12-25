@@ -6,6 +6,9 @@ const cameraFetchers = vi.hoisted(() => ({
   oregon: vi.fn(),
 }));
 
+vi.mock('@/lib/sharedCache', () => ({
+  sharedJson: (_key: string, _seconds: number, load: () => Promise<unknown>) => load,
+}));
 vi.mock('./utah', () => ({ fetchUtahCameras: cameraFetchers.utah }));
 vi.mock('./oregon', () => ({ fetchOregonCameras: cameraFetchers.oregon }));
 

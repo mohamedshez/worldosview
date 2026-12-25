@@ -91,7 +91,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json(
       { query, type, compromised, source: 'Hudson Rock Cavalier', ...data },
-      { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } }
+      { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600' } }
     );
   } catch (err: any) {
     const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';

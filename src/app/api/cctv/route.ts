@@ -1,5 +1,7 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
+import { cacheControl as cacheControlFor } from '@/lib/cacheHeaders';
 import { stealthFetch } from '@/lib/stealthFetch';
+import { sharedJson } from '@/lib/sharedCache';
 import { cachedSource } from '@/lib/sourceCache';
 
 export const maxDuration = 60;
@@ -607,11 +609,22 @@ const RAW_REGION_FETCHERS: Record<string, RegionFetcher> = {
  * them megabytes, two of them long dead. Under real traffic that is one
  * outbound fetch storm per visitor. Caching here rather than in each module
  * means a source added later cannot forget to do it.
+ *
+ * Behind that sits the data cache every instance shares, so a cold instance
+ * reads the camera lists instead of downloading all of them again.
  */
+function sharedRegion(region: string, fetcher: RegionFetcher): RegionFetcher {
+  return sharedJson(`cctv-${region}-v1`, 30 * 60, async () => {
+    const cameras = await fetcher();
+    if (cameras.length === 0) throw new Error('no cameras returned');
+    return cameras;
+  });
+}
+
 const REGION_FETCHERS: Record<string, RegionFetcher> = Object.fromEntries(
   Object.entries(RAW_REGION_FETCHERS).map(([region, fetcher]) => [
     region,
-    cachedSource(`cctv:${region}`, fetcher),
+    cachedSource(`cctv:${region}`, sharedRegion(region, fetcher)),
   ]),
 );
 
@@ -621,15 +634,19 @@ const REGION_FETCHERS: Record<string, RegionFetcher> = Object.fromEntries(
  * fetching lands in time for the next request rather than being thrown away —
  * this drops a slow region from the current response, not from the map.
  */
-const REGION_BUDGET_MS = 12_000;
+const REGION_BUDGET_MS = 2_500;
 
-function withBudget(region: string, fetcher: RegionFetcher): ReturnType<RegionFetcher> {
+function withBudget(region: string, fetcher: RegionFetcher, onLate: () => void): ReturnType<RegionFetcher> {
   let timer: ReturnType<typeof setTimeout>;
+  const loading = fetcher().finally(() => clearTimeout(timer));
   return Promise.race([
-    fetcher().finally(() => clearTimeout(timer)),
+    loading,
     new Promise<Awaited<ReturnType<RegionFetcher>>>(resolve => {
       timer = setTimeout(() => {
         console.warn(`[WorldOSView] cctv:${region} over ${REGION_BUDGET_MS}ms — returning without it`);
+        onLate();
+        // Keeps the instance awake until the download has reached the cache.
+        after(loading.catch(() => {}));
         resolve([]);
       }, REGION_BUDGET_MS);
     }),
@@ -776,8 +793,9 @@ export async function GET(request: Request) {
       regionsToFetch = Object.keys(REGION_FETCHERS);
     }
 
+    let late = false;
     const results = await Promise.allSettled(
-      regionsToFetch.map(r => withBudget(r, REGION_FETCHERS[r]))
+      regionsToFetch.map(r => withBudget(r, REGION_FETCHERS[r], () => { late = true; }))
     );
 
     const batches: CameraBatch<CameraWithSource>[] = [];
@@ -800,9 +818,10 @@ export async function GET(request: Request) {
     const returned = cameras.length;
     const truncated = returned < available;
 
-    const cacheControl = available < 50
-      ? 'no-store, max-age=0'
-      : 'public, s-maxage=300, stale-while-revalidate=600';
+    // Without its slow regions the answer is incomplete, so it is not kept long.
+    const cacheControl = late || available < 50
+      ? cacheControlFor('thin')
+      : 'public, s-maxage=300, stale-while-revalidate=86400';
 
     return NextResponse.json({
       cameras,

@@ -44,7 +44,7 @@ export async function GET(req: Request) {
       {
         // GDELT publishes a new export every 15 minutes, so anything under that
         // is wasted work. Serve stale while revalidating to absorb bursts.
-        headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
+        headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600' },
       }
     );
   } catch (error) {

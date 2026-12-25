@@ -24,7 +24,7 @@ export async function GET() {
       timestamp: new Date().toISOString(),
     }, {
       headers: {
-        'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=3600',
+        'Cache-Control': 'public, s-maxage=1800, stale-while-revalidate=86400',
       },
     });
   } catch (error) {

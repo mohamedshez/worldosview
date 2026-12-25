@@ -1,4 +1,6 @@
+import { after } from 'next/server';
 import { allEntries, type SanctionEntry } from '@/lib/sanctions';
+import { sharedJson } from '@/lib/sharedCache';
 
 /**
  * ═══════════════════════════════════════════════════════════════
@@ -68,11 +70,9 @@ export interface DailyBrief {
 
 /** The underlying feeds move on a daily cadence; NVD also rate-limits
  *  keyless callers hard, so anything shorter than this is wasted work. */
-const TTL = 30 * 60_000;
-/** A brief that lost a source is cached only briefly, so one flaky minute
- *  cannot leave the panel showing an empty day for the next half hour. */
-const DEGRADED_TTL = 90_000;
-let cache: { at: number; days: number; brief: DailyBrief } | null = null;
+const REVALIDATE_SECONDS = 30 * 60;
+/** Longest a visitor waits for a feed nothing has cached yet. */
+const COLD_WAIT_MS = 4000;
 
 /* ── collectors ──────────────────────────────────────────────── */
 
@@ -139,7 +139,9 @@ async function collectCves(days: number): Promise<{ items: CveItem[]; degraded: 
   const byId = new Map<string, CveItem>();
   const degraded: string[] = [];
 
-  for (const kw of CVE_KEYWORDS) {
+  // Four requests at once stays inside keyless NVD's ~5 per 30s. It queues some
+  // of them for ~20s, which section() keeps away from the visitor.
+  await Promise.all(CVE_KEYWORDS.map(async kw => {
     try {
       const url =
         `https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch=${encodeURIComponent(kw)}` +
@@ -161,12 +163,10 @@ async function collectCves(days: number): Promise<{ items: CveItem[]; degraded: 
           url: `https://nvd.nist.gov/vuln/detail/${c.id}`,
         });
       }
-      // Keyless NVD allows ~5 requests / 30s; space them out.
-      await new Promise(r => setTimeout(r, 1200));
     } catch (e) {
       degraded.push(`CVE term "${kw}" unavailable (${e instanceof Error ? e.message : 'error'})`);
     }
-  }
+  }));
 
   const items = [...byId.values()].sort(
     (a, b) => (Date.parse(b.published) || 0) - (Date.parse(a.published) || 0)
@@ -222,19 +222,57 @@ async function collectSanctionedWallets(): Promise<{ items: SanctionedWallet[]; 
 
 /* ── entry point ─────────────────────────────────────────────── */
 
-export async function buildDailyBrief(days = 30, force = false): Promise<DailyBrief> {
-  if (!force && cache && cache.days === days) {
-    const ttl = cache.brief.degraded.length ? DEGRADED_TTL : TTL;
-    if (Date.now() - cache.at < ttl) return cache.brief;
+interface Section<T> { items: T[]; degraded: string[] }
+
+/** Carries whatever an incomplete section did manage to collect. */
+class IncompleteSection extends Error {
+  constructor(readonly section: Section<any>) { super(section.degraded.join('; ')); }
+}
+
+const sections = new Map<string, () => Promise<Section<any>>>();
+
+/**
+ * One section of the brief from the shared cache. An incomplete section is not
+ * cached, so one flaky minute cannot blank the panel for half an hour.
+ *
+ * With nothing cached yet, the visitor waits briefly and gets the brief without
+ * that section; the download carries on behind the response and the next
+ * request finds it.
+ */
+async function section<T>(key: string, label: string, collect: () => Promise<Section<T>>): Promise<Section<T>> {
+  let read = sections.get(key);
+  if (!read) {
+    read = sharedJson(key, REVALIDATE_SECONDS, async () => {
+      const result = await collect();
+      if (result.degraded.length) throw new IncompleteSection(result);
+      return result;
+    });
+    sections.set(key, read);
   }
 
-  // Deliberately sequential. The result is cached for TTL, so total latency
-  // barely matters, and firing six concurrent connections alongside the app's
-  // existing feed polling is enough to exhaust the connection pool — outbound
-  // connects then time out and whole sections drop out of the brief.
-  const ex = await collectExploits(days);
-  const cve = await collectCves(days);
-  const sanc = await collectSanctionedWallets();
+  const loading: Promise<Section<T>> = read().catch(e => e instanceof IncompleteSection
+    ? e.section
+    : { items: [], degraded: [e instanceof Error ? e.message : `${label} unavailable`] });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Section<T>>(resolve => {
+    timer = setTimeout(() => {
+      after(loading);
+      resolve({ items: [], degraded: [`${label} is still loading, try again shortly`] });
+    }, COLD_WAIT_MS);
+  });
+  try {
+    return await Promise.race([loading, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function buildDailyBrief(days = 30): Promise<DailyBrief> {
+  const [ex, cve, sanc] = await Promise.all([
+    section(`chain-exploits-v1:${days}`, 'Exploit feed', () => collectExploits(days)),
+    section(`chain-cves-v1:${days}`, 'CVE feed', () => collectCves(days)),
+    section('chain-wallets-v1', 'Sanctions list', collectSanctionedWallets),
+  ]);
 
   const brief: DailyBrief = {
     generated_at: new Date().toISOString(),
@@ -253,6 +291,5 @@ export async function buildDailyBrief(days = 30, force = false): Promise<DailyBr
     sources: ['DefiLlama', 'NVD (NIST)', 'U.S. Treasury OFAC Sanctions List Service'],
   };
 
-  cache = { at: Date.now(), days, brief };
   return brief;
 }

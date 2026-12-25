@@ -50,11 +50,11 @@ function ChainBriefInner() {
   const briefRef = useRef(brief);
   briefRef.current = brief;
 
-  const load = useCallback(async (d: number, force = false) => {
+  const load = useCallback(async (d: number) => {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/chain/daily?days=${d}${force ? '&refresh=1' : ''}`, { cache: 'no-store' });
+      const res = await fetch(`/api/chain/daily?days=${d}`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Brief unavailable');
       setBrief(data);
@@ -72,7 +72,7 @@ function ChainBriefInner() {
   useEffect(() => {
     const t = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      load(days, true);
+      load(days);
     }, AUTO_REFRESH_MS);
     return () => clearInterval(t);
   }, [days, load]);
@@ -118,7 +118,7 @@ function ChainBriefInner() {
           </button>
         ))}
         <button
-          onClick={() => load(days, true)}
+          onClick={() => load(days)}
           className="ml-auto text-[9px] font-mono text-[var(--text-muted)] hover:text-white/70 transition-colors"
           title="Refresh now"
         >

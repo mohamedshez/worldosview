@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 import { isRateLimited, getClientIp } from '@/lib/ssrf-guard';
 
 // BGP/ASN Lookup — remplacé après shutdown de bgpview.io
@@ -23,7 +24,8 @@ export async function GET(req: Request) {
     if (isIP) {
       // IP → ASN lookup via ip-api.com
       const res = await fetch(`http://ip-api.com/json/${query}?fields=status,country,countryCode,region,regionName,city,as,org,isp,reverse,query`, {
-        signal: AbortSignal.timeout(8000),
+        next: { revalidate: 3600 },
+        signal: AbortSignal.timeout(5000),
         headers: { 'Accept': 'application/json' },
       });
       if (res.ok) {
@@ -42,7 +44,8 @@ export async function GET(req: Request) {
           if (asn !== 'N/A') {
             try {
               const ripeRes = await fetch(`https://stat.ripe.net/data/as-overview/data.json?resource=AS${asn}`, {
-                signal: AbortSignal.timeout(5000),
+                next: { revalidate: 86400 },
+                signal: AbortSignal.timeout(2500),
               });
               if (ripeRes.ok) {
                 const ripe = await ripeRes.json();
@@ -71,7 +74,8 @@ export async function GET(req: Request) {
 
       try {
         const ripeRes = await fetch(`https://stat.ripe.net/data/as-overview/data.json?resource=AS${asnNum}`, {
-          signal: AbortSignal.timeout(8000),
+          next: { revalidate: 86400 },
+          signal: AbortSignal.timeout(5000),
         });
         if (ripeRes.ok) {
           const ripe = await ripeRes.json();
@@ -95,7 +99,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Unrecognized query format. Use IP address or AS number.' }, { status: 400 });
     }
 
-    return NextResponse.json(results);
+    return NextResponse.json(results, cached(results.type ? 'lookup' : 'thin'));
   } catch {
     return NextResponse.json({ error: 'BGP lookup failed' }, { status: 500 });
   }

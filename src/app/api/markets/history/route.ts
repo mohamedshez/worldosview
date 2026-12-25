@@ -103,7 +103,7 @@ export async function GET(request: Request) {
     }, {
       // Intraday bars go stale fast; a minute of edge caching still absorbs
       // the clicking-through-ranges burst.
-      headers: { 'Cache-Control': 'public, max-age=60' },
+      headers: { 'Cache-Control': 'public, max-age=60, s-maxage=60, stale-while-revalidate=3600' },
     });
   } catch (error) {
     console.error('Markets history error:', error);

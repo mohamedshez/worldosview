@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cached } from '@/lib/cacheHeaders';
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -31,7 +32,7 @@ export async function GET(req: Request) {
     }
 
     const data = await res.json();
-    return NextResponse.json(data);
+    return NextResponse.json(data, cached('lookup'));
   } catch (error: any) {
     return NextResponse.json({ error: 'Shodan lookup failed', detail: error.message }, { status: 502 });
   }

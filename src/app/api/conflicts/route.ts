@@ -309,7 +309,7 @@ export async function GET() {
       refreshInterval: 300, // suggest 5 min refresh
     }, {
       headers: {
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600',
+        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600',
       },
     });
   } catch (error) {
