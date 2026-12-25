@@ -3,18 +3,18 @@ import { Tabs } from 'expo-router';
 import Head from 'expo-router/head';
 import { StatusBar } from 'expo-status-bar';
 import { Bookmark, Map, Newspaper, Search, Settings } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LaunchScreen } from '@/components/launch-screen';
 import { useIntelStore } from '@/store/intel-store';
 import { palette, type } from '@/theme/tokens';
 import { isPhoneLandscape } from '@/utils/layout';
 
-function StoreBootstrap({ children }: { children: React.ReactNode }) {
+function StoreBootstrap({ ready, children }: { ready: boolean; children: React.ReactNode }) {
   const hydrate = useIntelStore((state) => state.hydrate);
-  const hydrated = useIntelStore((state) => state.hydrated);
 
   useEffect(() => {
     hydrate().catch(() => {
@@ -22,14 +22,7 @@ function StoreBootstrap({ children }: { children: React.ReactNode }) {
     });
   }, [hydrate]);
 
-  if (!hydrated) {
-    return (
-      <View style={styles.boot}>
-        <ActivityIndicator color={palette.gold} size="large" />
-      </View>
-    );
-  }
-  return children;
+  return ready ? children : null;
 }
 
 export default function RootLayout() {
@@ -40,6 +33,9 @@ export default function RootLayout() {
   const tabBarStyle = landscape
     ? { height: 40 + Math.min(insets.bottom, 14), paddingTop: 0, paddingBottom: Math.min(insets.bottom, 14) }
     : { height: 61 + Math.max(insets.bottom, 7), paddingBottom: Math.max(insets.bottom, 7) };
+  const [launch, setLaunch] = useState<'loading' | 'opening' | 'done'>('loading');
+  const openApp = useCallback(() => setLaunch('opening'), []);
+  const finishLaunch = useCallback(() => setLaunch('done'), []);
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -62,7 +58,7 @@ export default function RootLayout() {
             />
           </Head>
         )}
-        <StoreBootstrap>
+        <StoreBootstrap ready={launch !== 'loading'}>
           <StatusBar style="light" />
           <Tabs
             screenOptions={{
@@ -82,6 +78,7 @@ export default function RootLayout() {
             <Tabs.Screen name="settings" options={{ title: 'Settings', tabBarIcon: ({ color, size }) => <Settings color={color} size={size} /> }} />
           </Tabs>
         </StoreBootstrap>
+        {launch !== 'done' && <LaunchScreen onReady={openApp} onDone={finishLaunch} />}
       </QueryClientProvider>
     </GestureHandlerRootView>
   );
@@ -89,7 +86,6 @@ export default function RootLayout() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.ink },
-  boot: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.ink },
   tabBar: { paddingTop: 7, backgroundColor: palette.navy, borderTopColor: palette.line, borderTopWidth: StyleSheet.hairlineWidth },
   tabItem: { paddingVertical: 2 },
   tabLabel: { fontFamily: type.sans, fontSize: 10, fontWeight: '700' },

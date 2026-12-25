@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Source of worldosview-splash.png. Render at 1024 x 1024 with a transparent background. -->
+  <defs>
+    <linearGradient id="bezel" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#FFE9AE"/><stop offset="0.22" stop-color="#C99A35"/>
+      <stop offset="0.5" stop-color="#5A4114"/><stop offset="0.76" stop-color="#2B1F0B"/>
+      <stop offset="1" stop-color="#A87E2C"/>
+    </linearGradient>
+    <linearGradient id="lip" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#1A1204"/><stop offset="0.55" stop-color="#6B4E1A"/><stop offset="1" stop-color="#F3CF7A"/>
+    </linearGradient>
+    <radialGradient id="dish" cx="0.42" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#1D3550"/><stop offset="0.45" stop-color="#0D1B2C"/><stop offset="1" stop-color="#03060C"/>
+    </radialGradient>
+    <linearGradient id="eye" gradientUnits="userSpaceOnUse" x1="260" y1="330" x2="740" y2="700">
+      <stop offset="0" stop-color="#FFE6A0"/><stop offset="0.5" stop-color="#D9AD3C"/><stop offset="0.82" stop-color="#4FD6BE"/><stop offset="1" stop-color="#37B7C9"/>
+    </linearGradient>
+    <linearGradient id="letter" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#B9C6D4"/></linearGradient>
+    <radialGradient id="pupil" cx="0.36" cy="0.3" r="0.75"><stop offset="0" stop-color="#E4FDFF"/><stop offset="0.35" stop-color="#4DE4FA"/><stop offset="1" stop-color="#0889A8"/></radialGradient>
+    <filter id="raise" x="-20%" y="-20%" width="140%" height="150%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="5" result="b"/>
+      <feSpecularLighting in="b" surfaceScale="7" specularConstant="0.75" specularExponent="22" lighting-color="#FFFFFF" result="s"><feDistantLight azimuth="235" elevation="48"/></feSpecularLighting>
+      <feComposite in="s" in2="SourceAlpha" operator="in" result="s"/>
+      <feDropShadow in="SourceGraphic" dx="0" dy="14" stdDeviation="11" flood-color="#000000" flood-opacity="0.85" result="d"/>
+      <feMerge><feMergeNode in="d"/><feMergeNode in="s"/></feMerge>
+    </filter>
+    <filter id="soft" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="26"/></filter>
+    <clipPath id="face"><circle cx="512" cy="512" r="436"/></clipPath>
+    <path id="eyeline" d="M224 512 Q512 140 800 512 Q512 884 224 512Z"/>
+  </defs>
+  <circle cx="512" cy="512" r="478" fill="url(#bezel)"/>
+  <circle cx="512" cy="512" r="473" fill="none" stroke="#FFF3CF" stroke-opacity="0.35" stroke-width="3"/>
+  <circle cx="512" cy="512" r="446" fill="url(#lip)"/>
+  <circle cx="512" cy="512" r="436" fill="url(#dish)"/>
+  <g clip-path="url(#face)">
+    <circle cx="512" cy="488" r="446" fill="none" stroke="#000" stroke-width="70" opacity="0.6" filter="url(#soft)"/>
+  </g>
+  <circle cx="512" cy="512" r="340" fill="none" stroke="#D9AD3C" stroke-opacity="0.42" stroke-width="9"/>
+  <circle cx="512" cy="512" r="252" fill="none" stroke="#4DD9F2" stroke-opacity="0.38" stroke-width="5" stroke-dasharray="20 32.8"/>
+  <g filter="url(#raise)" stroke="#E2B64A" stroke-width="15" stroke-linecap="round">
+    <path d="M512 122V196M512 828V902M122 512H196M828 512H902"/>
+  </g>
+  <use xlink:href="#eyeline" fill="#03070E" fill-opacity="0.7"/>
+  <g filter="url(#raise)">
+    <use xlink:href="#eyeline" fill="none" stroke="url(#eye)" stroke-width="34" stroke-linejoin="round"/>
+    <path d="M344 436L414 618L512 482L610 618L680 436" fill="none" stroke="url(#letter)" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <circle cx="512" cy="512" r="62" fill="#4DE4FA" opacity="0.4" filter="url(#soft)"/>
+  <circle cx="512" cy="512" r="38" fill="url(#pupil)"/>
+  <g clip-path="url(#face)"><ellipse cx="470" cy="150" rx="330" ry="120" fill="#CFE4FF" opacity="0.16" filter="url(#soft)"/></g>
+</svg>

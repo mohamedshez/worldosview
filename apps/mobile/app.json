@@ -12,7 +12,38 @@
       "bundleIdentifier": "app.shez.worldosview",
       "buildNumber": "1",
       "supportsTablet": true,
-      "icon": "./assets/images/worldosview-icon-ios.png"
+      "icon": "./assets/images/worldosview-icon-ios.png",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "privacyManifests": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": ["35F9.1"]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": ["C617.1"]
+          }
+        ],
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypeSearchHistory",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          }
+        ]
+      }
     },
     "android": {
       "package": "app.shez.worldosview",
@@ -38,7 +69,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#05080d",
+          "backgroundColor": "#050A14",
           "image": "./assets/images/worldosview-splash.png",
           "imageWidth": 180,
           "resizeMode": "contain"
@@ -47,7 +78,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow WorldOSView to use your location while the app is open to center the map and run nearby searches.",
+          "locationWhenInUsePermission": "Allow WorldOSView to use your location while the app is open to center the map and show your position.",
           "locationAlwaysPermission": false,
           "locationAlwaysAndWhenInUsePermission": false,
           "motionUsagePermission": false,

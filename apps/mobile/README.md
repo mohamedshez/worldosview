@@ -152,7 +152,8 @@ safety-critical, legal, or identification-grade evidence. Use it lawfully; do
 not use the app for stalking, harassment, unauthorized access, or decisions
 that require verified primary evidence.
 
-Before a public store release, publish a privacy policy that accurately lists
-the app's current data flows and linked providers, complete the Apple privacy
-nutrition labels and Google Play Data safety form, and re-audit permissions and
-provider terms against the exact release build.
+The steps, listing text and privacy answers for both stores are in
+[`store/`](store/README.md). The privacy policy is at
+<https://osint.shez.app/privacy>. Before each release, check the policy, the
+Apple privacy labels, the Google Play Data safety form, the permissions and the
+provider terms against the exact build.
