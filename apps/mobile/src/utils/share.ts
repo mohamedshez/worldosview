@@ -33,7 +33,7 @@ export async function exportSavedIntel(items: SavedIntel[]) {
 
   const file = new File(Paths.cache, `worldosview-export-${Date.now()}.json`);
   file.create({ overwrite: true });
-  file.write(payload);
+  file.writeSync(payload);
   await Sharing.shareAsync(file.uri, {
     mimeType: 'application/json',
     dialogTitle: 'Export WorldOSView intelligence',

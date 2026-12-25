@@ -30,7 +30,7 @@ export default function FeedScreen() {
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => <IntelCard event={item} />}
         ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
-        refreshControl={<RefreshControl refreshing={isFetching} onRefresh={refetch} tintColor={palette.gold} colors={[palette.gold]} />}
+        refreshControl={<RefreshControl refreshing={isFetching} onRefresh={() => void refetch()} tintColor={palette.gold} colors={[palette.gold]} />}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <View style={styles.header}>

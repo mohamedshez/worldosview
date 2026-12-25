@@ -1,7 +1,7 @@
 # WorldOSView Mobile
 
 WorldOSView Mobile is the Android, iPhone, and iPad companion to the web app at
-<https://osint.shez.app>. It is an Expo SDK 57 app kept in the same repository
+<https://osint.shez.app>. It is an Expo SDK 58 app kept in the same repository
 as the web platform while retaining its own native release configuration and
 store identity.
 
@@ -9,7 +9,7 @@ store identity.
 
 Requirements:
 
-- Node.js 22 or newer
+- Node.js 22.13 or newer
 - npm
 - a WorldOSView development build on a device, or Android Studio for an Android
   emulator
