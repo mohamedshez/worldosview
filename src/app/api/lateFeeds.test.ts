@@ -31,3 +31,19 @@ describe('the malware probe', () => {
     expect(text).not.toContain('test-key');
   });
 });
+
+describe('the malware feed on a new server', () => {
+  it('answers within a second, is marked partial and is not kept', async () => {
+    vi.doMock('@/lib/malware-live', async original => ({
+      ...await original<object>(),
+      startMalwareFeed: () => new Promise<void>(() => {}),
+    }));
+    const { GET } = await import('./malware/route');
+    const started = Date.now();
+    const res = await GET(new Request('http://localhost/api/malware'));
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(await res.json()).toMatchObject({ threats: [], total: 0, partial: true });
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    vi.doUnmock('@/lib/malware-live');
+  });
+});

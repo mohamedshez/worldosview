@@ -21,7 +21,11 @@
       <img class="mark" src="/worldosview-mark.svg" alt="" />
       <h1>WORLDOSVIEW</h1>
       <p>The live intelligence grid needs a network connection. Your app shell is installed and ready; reconnect, then try again.</p>
-      <button type="button" onclick="location.reload()">RECONNECT</button>
+      <button type="button" id="reconnect">RECONNECT</button>
     </main>
+    <script>
+      // An onclick attribute would be blocked by the site's Content-Security-Policy.
+      document.getElementById('reconnect').addEventListener('click', () => location.reload());
+    </script>
   </body>
 </html>

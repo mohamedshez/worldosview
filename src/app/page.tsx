@@ -187,13 +187,10 @@ export default function Dashboard() {
   const [watchedFlights, setWatchedFlights] = useState<WatchedFlight[]>([]);
   const [aircraftAirports, setAircraftAirports] = useState<Record<string, Airport[]>>({});
 
-  // The popup lives in raw map HTML, so it hands aircraft over through a global.
-  useEffect(() => {
-    (window as unknown as { osirisWatchFlight?: (f: WatchedFlight) => void }).osirisWatchFlight = (f) => {
-      if (!f?.icao24) return;
-      setWatchedFlights((prev) =>
-        prev.some((w) => w.icao24 === f.icao24) ? prev : [...prev, f].slice(-6));
-    };
+  const watchFlight = useCallback((f: WatchedFlight) => {
+    if (!f.icao24) return;
+    setWatchedFlights((prev) =>
+      prev.some((w) => w.icao24 === f.icao24) ? prev : [...prev, f].slice(-6));
   }, []);
 
   const removeWatched = useCallback((icao24: string) => {
@@ -1121,7 +1118,8 @@ export default function Dashboard() {
           mapStyle={mapStyle === 'satellite' ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' : 'dark'} 
           onEntityClick={handleEntityClick} 
           onMouseCoords={handleMouseCoords} 
-          onRightClick={handleRightClick} 
+          onRightClick={handleRightClick}
+          onWatchFlight={watchFlight}
           onViewStateChange={setMapView} 
           flyToLocation={flyToLocation}
           sweepData={sweepData}
