@@ -66,23 +66,16 @@ interface GeoFix { lat:number; lng:number; acc:number; alt?:number; speed?:numbe
 function getGPS():Promise<GeoFix|null>{return new Promise(res=>{if(!navigator.geolocation){res(null);return;}navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy,alt:p.coords.altitude??undefined,speed:p.coords.speed??undefined,heading:p.coords.heading??undefined,ts:p.timestamp}),()=>res(null),{enableHighAccuracy:true,timeout:8000,maximumAge:5000});});}
 
 /* ═══════════════════════════════════════════════════════════════
-   NETWORK RECON — WebRTC + connection + port probe
+   NETWORK RECON — WebRTC + connection
    ═══════════════════════════════════════════════════════════════ */
-interface NetIntel { localIPs:string[]; type?:string; downlink?:number; rtt?:number; saveData?:boolean; openPorts:{port:number;service:string;ms:number}[]; ts:number; }
+interface NetIntel { localIPs:string[]; type?:string; downlink?:number; rtt?:number; saveData?:boolean; ts:number; }
 async function probeNetwork():Promise<NetIntel>{
-  const intel:NetIntel={localIPs:[],openPorts:[],ts:Date.now()};
+  const intel:NetIntel={localIPs:[],ts:Date.now()};
   // Connection API
   const conn=(navigator as any).connection;
   if(conn){intel.type=conn.effectiveType;intel.downlink=conn.downlink;intel.rtt=conn.rtt;intel.saveData=conn.saveData;}
   // WebRTC local IPs
   try{const ips=await new Promise<string[]>((resolve)=>{const found:string[]=[];const pc=new RTCPeerConnection({iceServers:[]});pc.createDataChannel('');pc.createOffer().then(o=>pc.setLocalDescription(o)).catch(()=>{});const to=setTimeout(()=>{pc.close();resolve(found);},3000);pc.onicecandidate=e=>{if(!e.candidate)return;const m=e.candidate.candidate.match(/(\d+\.\d+\.\d+\.\d+)/);if(m&&!found.includes(m[1]))found.push(m[1]);const m6=e.candidate.candidate.match(/([0-9a-f]{1,4}(:[0-9a-f]{1,4}){7})/i);if(m6&&!found.includes(m6[1]))found.push(m6[1]);};setTimeout(()=>{clearTimeout(to);pc.close();resolve(found);},2500);});intel.localIPs=ips;}catch{}
-  // Port probe — detect local services via fetch timing
-  const ports=[{port:80,svc:'HTTP'},{port:443,svc:'HTTPS'},{port:8080,svc:'Alt HTTP'},{port:3000,svc:'Dev Server'},{port:5000,svc:'Flask'},{port:8443,svc:'Alt HTTPS'},{port:8888,svc:'Jupyter'},{port:9090,svc:'Prometheus'},{port:3001,svc:'Next.js'},{port:4200,svc:'Angular'},{port:5173,svc:'Vite'},{port:1883,svc:'MQTT'},{port:8883,svc:'MQTT/TLS'},{port:5353,svc:'mDNS'},{port:631,svc:'IPP/Printer'}];
-  for(const{port,svc}of ports){
-    const t0=performance.now();
-    try{const ctrl=new AbortController();const to=setTimeout(()=>ctrl.abort(),400);await fetch(`http://127.0.0.1:${port}/`,{mode:'no-cors',signal:ctrl.signal});clearTimeout(to);const ms=Math.round(performance.now()-t0);intel.openPorts.push({port,service:svc,ms});}
-    catch(e:any){const ms=Math.round(performance.now()-t0);if(ms<350&&e.name!=='AbortError')intel.openPorts.push({port,service:svc,ms});}
-  }
   return intel;
 }
 
@@ -296,8 +289,7 @@ export default function WorldRemote({onClose,onPlaceOnMap}:{onClose?:()=>void,on
     const intel=await probeNetwork();
     intel.localIPs.forEach(ip=>log('NET','RECON',`Local IP: ${ip}`));
     if(intel.type)log('NET','RECON',`Connection: ${intel.type} ↓${intel.downlink}Mbps RTT:${intel.rtt}ms`);
-    intel.openPorts.forEach(p=>log('NET','RECON',`Port ${p.port} OPEN → ${p.service} (${p.ms}ms)`));
-    log('INFO','RECON',`Network scan complete — ${intel.localIPs.length} IPs, ${intel.openPorts.length} open ports`);
+    log('INFO','RECON',`Network scan complete — ${intel.localIPs.length} IPs`);
     if(mtd.current){setNetIntel(intel);setNetLoading(false);}
   },[netLoading,log]);
 
@@ -494,7 +486,6 @@ export default function WorldRemote({onClose,onPlaceOnMap}:{onClose?:()=>void,on
                   {netIntel&&<div className="p-2.5 space-y-2">
                     {netIntel.localIPs.length>0&&<div><div className="text-[9px] font-mono text-[var(--text-muted)] tracking-wider mb-1 font-bold">LOCAL IPs</div>{netIntel.localIPs.map((ip,i)=><div key={i} className="text-[10px] font-mono text-[#80DEEA] pl-2">{ip}</div>)}</div>}
                     {netIntel.type&&<div className="flex gap-3">{[{l:'TYPE',v:netIntel.type},{l:'DOWN',v:netIntel.downlink!=null?`${netIntel.downlink}Mbps`:undefined},{l:'RTT',v:netIntel.rtt!=null?`${netIntel.rtt}ms`:undefined}].filter(x=>x.v).map(x=><div key={x.l}><div className="text-[9px] font-mono text-[var(--text-muted)] tracking-wider">{x.l}</div><div className="text-[10px] font-mono text-[var(--text-primary)] font-bold">{x.v}</div></div>)}</div>}
-                    {netIntel.openPorts.length>0&&<div><div className="text-[9px] font-mono text-[var(--text-muted)] tracking-wider mb-1 font-bold">OPEN PORTS</div>{netIntel.openPorts.map((p,i)=><div key={i} className="flex items-center gap-2 pl-2 py-0.5"><span className="text-[9px] font-mono font-bold text-[var(--alert-green)]">:{p.port}</span><span className="text-[9px] font-mono text-[var(--text-muted)]">{p.service}</span></div>)}</div>}
                   </div>}
                 </div>
                 {/* Export */}

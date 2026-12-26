@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { X, Plane, Gauge, ArrowUp, Radio, Crosshair, Loader2 } from 'lucide-react';
+import { X, Plane, Gauge, ArrowUp, Radio, Crosshair, ExternalLink, Loader2 } from 'lucide-react';
 import { fetchComplete } from '@/lib/fetchComplete';
 
 /* ═══════════════════════════════════════════════════════════════
@@ -146,6 +146,15 @@ export function formatAlt(metres: number | undefined, grounded?: boolean): strin
   return `${toFeet(metres).toLocaleString()} ft`;
 }
 
+/** Full aircraft pages elsewhere. FlightAware looks flights up by callsign, so it needs one. */
+export function detailLinks({ icao24, callsign }: WatchedFlight): { label: string; href: string }[] {
+  const cs = (callsign || '').replace(/\s+/g, '');
+  return [
+    ...(cs ? [{ label: 'FlightAware', href: `https://www.flightaware.com/live/flight/${encodeURIComponent(cs)}` }] : []),
+    { label: 'ADS-B Exchange', href: `https://globe.adsbexchange.com/?icao=${encodeURIComponent(icao24)}` },
+  ];
+}
+
 function Row({ flight, telem, onRemove, onLocate, onDetail }: {
   flight: WatchedFlight;
   telem?: FlightTelemetry;
@@ -285,6 +294,19 @@ function Row({ flight, telem, onRemove, onLocate, onDetail }: {
             No longer in the live feed
           </div>
         )}
+        <div className="flex gap-1.5 mt-2 pt-1.5 border-t border-[var(--border-secondary)]">
+          {detailLinks(flight).map(({ label, href }) => (
+            <a
+              key={label}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1 px-1.5 py-1 rounded border border-[var(--border-secondary)] text-[9px] tracking-wide text-[var(--text-secondary)] hover:text-[var(--cyan-primary)] transition-colors"
+            >
+              {label} <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
+            </a>
+          ))}
+        </div>
       </div>
     </div>
   );

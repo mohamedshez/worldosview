@@ -5,6 +5,7 @@ import {
   greatCircleKm,
   onCorridor,
   resolveEndpoints,
+  detailLinks,
   type Airport,
   type AircraftDetail,
 } from './FlightWatchPanel';
@@ -137,5 +138,18 @@ describe('resolveEndpoints', () => {
       { found: false, origin: DTW, destination: FLL },
     );
     expect(destination).toBeNull();
+  });
+});
+
+describe('detailLinks', () => {
+  it('opens the flight by callsign and the aircraft by its transponder code', () => {
+    expect(detailLinks({ icao24: '4ca7b5', callsign: 'RYR 12AB' }).map((l) => l.href)).toEqual([
+      'https://www.flightaware.com/live/flight/RYR12AB',
+      'https://globe.adsbexchange.com/?icao=4ca7b5',
+    ]);
+  });
+
+  it('leaves FlightAware out when there is no callsign to look up', () => {
+    expect(detailLinks({ icao24: '4ca7b5', callsign: '' }).map((l) => l.label)).toEqual(['ADS-B Exchange']);
   });
 });
