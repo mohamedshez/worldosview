@@ -6,24 +6,26 @@ import { sharedJson } from '@/lib/sharedCache';
 
 export const maxDuration = 60;
 
-// 30 regions covering every major aviation corridor at 250 nm radius.
+// 32 regions covering every major aviation corridor at 250 nm radius.
 // Focused on high-density airspace: US domestic, North Atlantic, Europe,
 // Middle East hub, India, East Asia, SE Asia, Australia, South America.
 const REGIONS = [
-  // North America
-  { lat: 39.8,  lon: -98.5 }, // Central US
+  // The first burst: the busiest skies, spread over the map
   { lat: 41.0,  lon: -74.0 }, // Northeast (NYC/Boston/DC)
-  { lat: 33.0,  lon: -84.0 }, // Southeast (Atlanta)
+  { lat: 51.5,  lon:  -1.0 }, // UK / Ireland
+  { lat: 50.0,  lon:  15.0 }, // Central Europe
   { lat: 42.0,  lon: -88.0 }, // Midwest (Chicago)
+  { lat: 25.0,  lon:  45.0 }, // Arabian Gulf (Dubai/Riyadh)
+  { lat: 22.0,  lon:  78.0 }, // India
+  { lat: 33.0,  lon: -84.0 }, // Southeast (Atlanta)
+  { lat: 47.0,  lon:   2.0 }, // France / Alps
+  // Then the rest, west to east
+  { lat: 39.8,  lon: -98.5 }, // Central US
   { lat: 30.0,  lon: -97.0 }, // Texas (Dallas/Houston)
   { lat: 47.0,  lon:-122.0 }, // Pacific Northwest (Seattle)
   { lat: 34.0,  lon:-118.0 }, // SoCal (LA)
   { lat: 45.0,  lon: -73.0 }, // Canada East (Montreal/Toronto)
   { lat: 49.0,  lon: -97.0 }, // Canada Prairies
-  // Europe
-  { lat: 50.0,  lon:  15.0 }, // Central Europe
-  { lat: 51.5,  lon:  -1.0 }, // UK / Ireland
-  { lat: 47.0,  lon:   2.0 }, // France / Alps
   { lat: 40.0,  lon:  -4.0 }, // Iberia
   { lat: 42.0,  lon:  13.0 }, // Italy / Adriatic
   { lat: 60.0,  lon:  15.0 }, // Scandinavia
@@ -31,22 +33,15 @@ const REGIONS = [
   { lat: 57.5,  lon:  25.0 }, // Baltics
   { lat: 43.0,  lon:  25.0 }, // Balkans
   { lat: 39.0,  lon:  35.0 }, // Turkey / Aegean
-  // Middle East & South Asia
-  { lat: 25.0,  lon:  45.0 }, // Arabian Gulf (Dubai/Riyadh)
-  { lat: 22.0,  lon:  78.0 }, // India
-  // East Asia & Pacific
   { lat: 35.0,  lon: 105.0 }, // China
   { lat: 35.0,  lon: 136.0 }, // Japan
   { lat: 37.0,  lon: 127.0 }, // Korea
   { lat: 13.0,  lon: 100.0 }, // SE Asia (Bangkok)
   { lat:  1.0,  lon: 104.0 }, // Singapore / Malacca Strait
-  // Australia
   { lat:-25.0,  lon: 133.0 }, // Central Australia
   { lat:-33.0,  lon: 151.0 }, // Eastern Australia (Sydney)
-  // Africa
   { lat:  0.0,  lon:  20.0 }, // Central Africa
   { lat:-26.0,  lon:  28.0 }, // South Africa
-  // South America
   { lat:-15.0,  lon: -60.0 }, // Brazil Central
   { lat:-23.0,  lon: -46.0 }, // São Paulo / Rio
 ];
@@ -128,6 +123,7 @@ const REGION_FEEDS: Record<RegionalProvider, string> = {
   'adsb.lol': 'https://api.adsb.lol/v2',
 };
 const ADSB_MAX_DIST = 250; // nm — hard cap both providers enforce
+const BURST_SIZE = 8; // requests to adsb.lol at a time
 const REGION_GAP_MS = 1100;
 const REGION_RETRY_MS = 4000;
 const REGION_MAX_FAILURES = 3; // in a row
@@ -238,7 +234,10 @@ const CACHE_TTL = 90000;
 
 /** A provider that needs longer joins the next answer instead of delaying this one. */
 const PROVIDER_BUDGET_MS = 800;
-const REGIONAL_BUDGET_MS = 200;
+// Together under a second, for a visitor who arrives when nothing is stored.
+const OPENSKY_BUDGET_MS = 300;
+const REGIONAL_BUDGET_MS = 150;
+const BURST_BUDGET_MS = 450;
 
 // OpenSky's budget is per day, not per request, so it needs its own interval
 // separate from the response cache above. Authenticated it is 4000 credits/day
@@ -364,13 +363,16 @@ async function openSkySnapshot(): Promise<Snapshot> {
   return shared.time > 0 ? fetchOpenSky() : { ...NO_SNAPSHOT, error: shared.error };
 }
 
-// The regional feeds, used only when OpenSky gives nothing. Both work through
-// one list of regions, each at its own pace, so a sweep takes about 17s, or 35s
-// when one of them is down. It runs behind the response, and the result is
-// shared between instances. Requests made meanwhile get what has arrived.
+// The regional feeds, used only when OpenSky gives nothing. adsb.fi works through
+// the regions one a second, which takes about 40s behind the response. That is
+// enough for a refresh, when visitors still get the previous copy. With nothing to
+// show, adsb.lol is asked for many regions at once and the map fills in a second
+// or two. It is kept for that because its limit is per day.
 const SWEEP_INTERVAL_S = 10 * 60;
 let lastGoodRegional = NO_SNAPSHOT;
 let arriving: any[] = [];
+let visitorWaiting = false;
+let startBurst: (() => Promise<unknown>) | null = null;
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -379,29 +381,48 @@ async function sweepRegions(): Promise<Snapshot> {
   const found: any[] = [];
   arriving = found;
 
-  const work = async (provider: RegionalProvider) => {
-    let failures = 0;
-    // The military query has just used this second's adsb.fi request.
-    if (provider === 'adsb.fi') await sleep(REGION_GAP_MS);
-    for (let region = queue.shift(); region; region = queue.shift()) {
-      try {
-        const data = await fetchJson(
-          `${REGION_FEEDS[provider]}/lat/${region.lat}/lon/${region.lon}/dist/${ADSB_MAX_DIST}`, 5000);
-        found.push(...(data.ac || []).map((a: any) => slim(a, provider)));
-        failures = 0;
-      } catch (e) {
-        // Leave the region to the other feed. A 429 only means too soon; any
-        // other status is a refusal, and that feed is not asked again.
-        queue.push(region);
-        console.warn(`[OSIRIS] ${provider} region failed:`, failureReason(e));
-        if (e instanceof HttpError && e.message !== 'HTTP 429') return;
-        if (++failures === REGION_MAX_FAILURES) return;
-        await sleep(REGION_RETRY_MS);
-      }
-      await sleep(REGION_GAP_MS);
+  /** Resolves to the error, after leaving the region for the other feed. */
+  const ask = async (provider: RegionalProvider, region: typeof REGIONS[number]): Promise<unknown> => {
+    try {
+      const data = await fetchJson(
+        `${REGION_FEEDS[provider]}/lat/${region.lat}/lon/${region.lon}/dist/${ADSB_MAX_DIST}`, 5000);
+      found.push(...(data.ac || []).map((a: any) => slim(a, provider)));
+      return null;
+    } catch (e) {
+      queue.push(region);
+      console.warn(`[OSIRIS] ${provider} region failed:`, failureReason(e));
+      return e;
     }
   };
-  await Promise.all([work('adsb.fi'), work('adsb.lol')]);
+
+  /** Resolves to whether adsb.fi is still usable once it has nothing left to do. */
+  const paced = async (): Promise<boolean> => {
+    for (let failures = 0; ;) {
+      await sleep(REGION_GAP_MS); // first too: /mil has just used this second's request
+      const region = queue.pop();
+      if (!region) return true;
+      const error = await ask('adsb.fi', region);
+      if (!error) { failures = 0; continue; }
+      // A 429 only means too soon; any other status is a refusal.
+      if (error instanceof HttpError && error.message !== 'HTTP 429') return false;
+      if (++failures === REGION_MAX_FAILURES) return false;
+      await sleep(REGION_RETRY_MS);
+    }
+  };
+
+  let burst: Promise<unknown> | null = null;
+  startBurst = () => burst ??= Promise.all(Array.from({ length: BURST_SIZE }, async () => {
+    for (let region = queue.shift(); region; region = queue.shift()) {
+      if (await ask('adsb.lol', region)) return; // its 429 lasts for the day
+    }
+  }));
+  if (visitorWaiting) void startBurst();
+
+  const usable = await paced();
+  await startBurst(); // for what adsb.fi refused
+  if (usable && queue.length > 0) await paced();
+  startBurst = null;
+  visitorWaiting = false;
 
   if (found.length > 0) {
     const aircraft: any[] = [];
@@ -422,6 +443,10 @@ async function regionalSnapshot(): Promise<Snapshot & { loading: boolean }> {
   if (isCurrent(stored)) return { ...stored, loading: false };
   // Either the first sweep is running, or an outdated copy is being replaced.
   const loading = shared === LATE || shared.time > 0;
+  if (loading) {
+    visitorWaiting = true;
+    await withinBudget(startBurst?.() ?? sleep(BURST_BUDGET_MS), BURST_BUDGET_MS);
+  }
   return { aircraft: [...arriving], time: 0, loading };
 }
 
@@ -481,9 +506,9 @@ export async function GET() {
     // anonymous OpenSky snapshot is waiting out its interval.
     const [milRes, osRes] = await Promise.allSettled([
       withinBudget(fetchMilitary(), PROVIDER_BUDGET_MS),
-      withinBudget(openSkySnapshot(), PROVIDER_BUDGET_MS),
+      withinBudget(openSkySnapshot(), OPENSKY_BUDGET_MS),
     ]);
-    let partial = [milRes, osRes].some(r => r.status === 'fulfilled' && r.value === LATE);
+    let partial = milRes.status === 'fulfilled' && milRes.value === LATE;
 
     if (milRes.status === 'rejected') {
       console.warn('[OSIRIS] adsb.fi mil feed failed:', milRes.reason);
@@ -500,13 +525,12 @@ export async function GET() {
     let regionalTime = 0;
     if (!openSkyWorked) {
       source = 'regional';
-      // While OpenSky may still answer, the next request decides on a sweep.
-      if (osRes.status === 'rejected' || osRes.value !== LATE) {
-        const regional = await regionalSnapshot();
-        ingestAc(regional.aircraft, allRaw, seenHex);
-        regionalTime = regional.time;
-        partial ||= regional.loading;
-      }
+      // Not worth waiting to see whether OpenSky answers: from Vercel it takes
+      // six seconds to time out. If it does answer, a later request uses it.
+      const regional = await regionalSnapshot();
+      ingestAc(regional.aircraft, allRaw, seenHex);
+      regionalTime = regional.time;
+      partial ||= regional.loading;
 
       if (allRaw.length === 0 && !partial) {
         console.error(

@@ -4,6 +4,7 @@ import { stealthFetch } from '@/lib/stealthFetch';
 import { propagateTLE } from '@/lib/orbit';
 import { cached } from '@/lib/cacheHeaders';
 import { sharedJson } from '@/lib/sharedCache';
+import { LATE, withinBudget } from '@/lib/budget';
 
 export const maxDuration = 60;
 
@@ -238,13 +239,18 @@ async function catalogue(): Promise<Tle[]> {
   return partial;
 }
 
+/** With nothing cached yet, answer after this long and let the client ask again. */
+const BUDGET_MS = 800;
+
 export async function GET() {
   try {
-    let allSats = await catalogue();
+    const loaded = await withinBudget(catalogue(), BUDGET_MS);
+    const late = loaded === LATE;
+    let allSats = late ? partial : loaded;
     let source = `${allSats.length < FULL_CATALOGUE ? 'partial' : 'celestrak'} (${allSats.length} TLEs)`;
 
     // Emergency Fallback if cache is totally empty
-    if (allSats.length === 0) {
+    if (allSats.length === 0 && !late) {
       const issFallback = "1 25544U 98067A   24146.40251785  .00015505  00000-0  27885-3 0  9997\n2 25544  51.6402 189.7042 0004381 334.8091 106.8778 15.50091157455243";
       allSats = [{ name: 'ISS (FALLBACK)', line1: issFallback.split('\n')[0], line2: issFallback.split('\n')[1] }];
       source = 'emergency-fallback';
@@ -297,7 +303,8 @@ export async function GET() {
       source,
       raw_count: allSats.length,
       timestamp: new Date().toISOString(),
-    }, cached(satellites.length < FULL_CATALOGUE ? 'thin' : 'positions'));
+      partial: late,
+    }, late ? { headers: { 'Cache-Control': 'no-store' } } : cached(satellites.length < FULL_CATALOGUE ? 'thin' : 'positions'));
   } catch (error) {
     console.error('Satellite fetch error:', error);
     return NextResponse.json({ satellites: [], error: 'Failed to fetch satellite data' }, { status: 500 });

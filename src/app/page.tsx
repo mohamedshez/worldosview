@@ -130,6 +130,9 @@ function ViewSegment({ active, onClick, title, icon: Icon, label, layoutId }: {
   );
 }
 
+/** For feeds that may still be loading behind a first, incomplete answer. */
+const UNTIL_COMPLETE = { tries: 6, waitMs: 1000 };
+
 export default function Dashboard() {
   const dataRef = useRef<any>({});
   const [dataVersion, setDataVersion] = useState(0);
@@ -351,10 +354,15 @@ export default function Dashboard() {
 
     // Probe which credential-gated feeds this deployment has configured, so the
     // layer panel can hide toggles that could never return data.
-    fetch('/api/cloudflare-radar?probe=1')
-      .then(r => (r.ok ? r.json() : null))
-      .then(p => { if (p) setCapabilities(c => ({ ...c, cloudflare: !!p.configured })); })
-      .catch(() => { /* leave the layer hidden */ });
+    for (const [capability, url] of [
+      ['cloudflare', '/api/cloudflare-radar?probe=1'],
+      ['malware', '/api/malware?probe=1'],
+    ]) {
+      fetch(url)
+        .then(r => (r.ok ? r.json() : null))
+        .then(p => { if (p) setCapabilities(c => ({ ...c, [capability]: !!p.configured })); })
+        .catch(() => { /* leave the layer hidden */ });
+    }
 
   }, []);
 
@@ -553,7 +561,7 @@ export default function Dashboard() {
         setBackendStatus('connected');
         landed = true;
         if (!json.partial || attempt >= tries) return true;
-        await new Promise(resolve => setTimeout(resolve, waitMs));
+        await new Promise(resolve => setTimeout(resolve, Math.min(waitMs * attempt, 4000)));
       }
     } catch (e) {
       console.warn('[OSIRIS] Suppressed error:', e instanceof Error ? e.message : e);
@@ -574,7 +582,7 @@ export default function Dashboard() {
        15 minutes, so retry a few times up-front until instruments actually land. */
     const marketRetries: ReturnType<typeof setTimeout>[] = [];
     const loadMarkets = async (attempt = 0) => {
-      await fetchEndpoint('/api/markets', d => ({ markets: d }));
+      await fetchEndpoint('/api/markets', d => ({ markets: d }), undefined, UNTIL_COMPLETE);
       if ((dataRef.current.markets?.count || 0) === 0 && attempt < 3) {
         marketRetries.push(setTimeout(() => loadMarkets(attempt + 1), 15000));
       }
@@ -603,11 +611,12 @@ export default function Dashboard() {
     };
   }, [fetchEndpoint]);
 
-  // A first sweep of the regional flight feeds takes up to about 35 seconds.
+  // Usually complete on the second answer. With one regional feed down, a first
+  // sweep takes up to about 45 seconds.
   const loadFlights = useCallback(() => fetchEndpoint('/api/flights', d => {
     const { source, providers, ...flights } = d;
     return { ...flights, flight_source: source, flight_providers: providers };
-  }, undefined, { tries: 10, waitMs: 4000 }), [fetchEndpoint]);
+  }, undefined, { tries: 15, waitMs: 1000 }), [fetchEndpoint]);
 
   // ── LAYER-AWARE DATA LOADING — only fetch when layer is toggled ON ──
   const layerFetchedRef = useRef<Set<string>>(new Set());
@@ -627,7 +636,7 @@ export default function Dashboard() {
       // fetched once and never re-polled, so by the time an orbit is requested
       // these markers can be a long way out of date — the orbit route needs the
       // marker's epoch to draw a track that still passes through it.
-      fetchEndpoint('/api/satellites', d => ({ ...d, satellites_at: d.timestamp }));
+      fetchEndpoint('/api/satellites', d => ({ ...d, satellites_at: d.timestamp }), undefined, UNTIL_COMPLETE);
       layerFetchedRef.current.add('satellites');
     }
     // Fires
@@ -661,7 +670,7 @@ export default function Dashboard() {
     }
     // Weather
     if (activeLayers.weather && !layerFetchedRef.current.has('weather')) {
-      fetchEndpoint('/api/weather', d => ({ weather_events: d.events }));
+      fetchEndpoint('/api/weather', d => ({ weather_events: d.events }), undefined, UNTIL_COMPLETE);
       layerFetchedRef.current.add('weather');
     }
     // Infrastructure
@@ -671,7 +680,7 @@ export default function Dashboard() {
     }
     // Global Incidents (GDELT)
     if (activeLayers.global_incidents && !layerFetchedRef.current.has('gdelt')) {
-      fetchEndpoint('/api/gdelt', d => ({ gdelt: d.events }));
+      fetchEndpoint('/api/gdelt', d => ({ gdelt: d.events }), undefined, UNTIL_COMPLETE);
       layerFetchedRef.current.add('gdelt');
     }
 
@@ -706,7 +715,7 @@ export default function Dashboard() {
     const loadLayerOnce = (key: string, url: string, transform: (d: any) => any) => {
       if (layerFetchedRef.current.has(key)) return;
       layerFetchedRef.current.add(key);
-      fetchEndpoint(url, transform).then(ok => {
+      fetchEndpoint(url, transform, undefined, UNTIL_COMPLETE).then(ok => {
         if (!ok) layerFetchedRef.current.delete(key);
       });
     };

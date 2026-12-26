@@ -2064,11 +2064,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/conflicts');
-        if (cancelled) return;
-        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-        const conflictData = await res.json();
-        if (cancelled) return;
+        // The first answer can come without the live events, still loading.
+        await fetchComplete<any>('/api/conflicts', conflictData => {
 
         // Zone anchor markers (war/high/elevated labels)
         const zoneFeatures = (conflictData.zones || []).map((z: any) => ({
@@ -2098,6 +2095,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           }));
 
         setGeo('conflict-zones', [...zoneFeatures, ...eventFeatures]);
+        }, () => !cancelled);
       } catch (e) {
         // Fallback: if API fails, use minimal known zones
         const FALLBACK_ZONES = [

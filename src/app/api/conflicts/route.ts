@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { stealthFetch } from '@/lib/stealthFetch';
+import { LATE, withinBudget } from '@/lib/budget';
+import { cached } from '@/lib/cacheHeaders';
+import { sharedJson } from '@/lib/sharedCache';
 
 export const dynamic = 'force-dynamic';
 
@@ -147,6 +149,7 @@ function parsePointDataCSV(csv: string): ConflictEvent[] {
 async function fetchAllLiveConflictData(): Promise<{ events: ConflictEvent[]; eventsByRegion: Record<string, number> }> {
   const allEvents: ConflictEvent[] = [];
   const eventsByRegion: Record<string, number> = {};
+  let headlines = 0;
 
   const RSS_FEEDS = [
     'http://feeds.bbci.co.uk/news/world/rss.xml',
@@ -222,6 +225,7 @@ async function fetchAllLiveConflictData(): Promise<{ events: ConflictEvent[]; ev
 
     const feedResults = await Promise.all(feedPromises);
     const combinedItems = feedResults.flat();
+    headlines = combinedItems.length;
 
     // Map RSS items to known conflict zones
     let eventId = 0;
@@ -267,13 +271,29 @@ async function fetchAllLiveConflictData(): Promise<{ events: ConflictEvent[]; ev
     console.error('OSINT Conflict Fetch Error:', e);
   }
 
+  // Throwing keeps an empty result out of the shared cache.
+  if (headlines === 0) throw new Error('no news feed answered');
   return { events: allEvents, eventsByRegion };
 }
 
+const NO_EVENTS: Awaited<ReturnType<typeof fetchAllLiveConflictData>> = { events: [], eventsByRegion: {} };
+
+const loadConflicts = sharedJson('conflict-events-v1', 5 * 60, fetchAllLiveConflictData);
+
+/** With nothing cached yet, answer after this long and let the client ask again. */
+const BUDGET_MS = 800;
+
 export async function GET() {
   try {
-    // Fetch live conflict data from GDELT
-    const { events: liveEvents, eventsByRegion } = await fetchAllLiveConflictData();
+    // The zones are always known; only the live events can be late or missing.
+    let complete = true;
+    const loaded = await withinBudget(loadConflicts().catch(e => {
+      complete = false;
+      console.warn('[OSIRIS] conflict events unavailable:', e instanceof Error ? e.message : e);
+      return NO_EVENTS;
+    }), BUDGET_MS);
+    const late = loaded === LATE;
+    const { events: liveEvents, eventsByRegion } = late ? NO_EVENTS : loaded;
 
     // Build enriched conflict zones
     const zones: ConflictZone[] = KNOWN_CONFLICTS.map(zone => {
@@ -307,11 +327,8 @@ export async function GET() {
       timestamp: new Date().toISOString(),
       sources: ['OSINT RSS News'],
       refreshInterval: 300, // suggest 5 min refresh
-    }, {
-      headers: {
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600',
-      },
-    });
+      partial: late,
+    }, late ? { headers: { 'Cache-Control': 'no-store' } } : cached(complete ? 'feed' : 'thin'));
   } catch (error) {
     console.error('[OSIRIS] Conflict API error:', error);
     

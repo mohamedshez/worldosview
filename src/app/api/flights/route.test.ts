@@ -59,17 +59,38 @@ describe('GET /api/flights', () => {
     expect(requests.some(r => r.url.includes('/dist/'))).toBe(false);
   });
 
-  it('fills civil traffic from both regional feeds when OpenSky refuses', async () => {
+  it('fills the map at once for a visitor when nothing is stored', async () => {
     providers({ opensky: refused, adsbfi: region, adsblol: region });
     const { first, second } = await answersAroundSweep();
 
     expect(first.body.partial).toBe(true);
     expect(first.cache).toBe('no-store');
+    expect(first.body.total).toBe(33);
     expect(second.body).toMatchObject({ partial: false, source: 'regional', total: 33 });
     expect(second.body.commercial_flights).toHaveLength(32);
     expect(second.body.providers.opensky_error).toBe('HTTP 403');
-    expect(second.body.providers.adsbfi_regional).toBeGreaterThan(10);
-    expect(second.body.providers.adsblol_regional).toBeGreaterThan(10);
+    expect(second.body.providers.adsblol_regional).toBe(32);
+  });
+
+  it('starts the regional feeds without waiting for OpenSky to time out', async () => {
+    providers({ opensky: never, adsbfi: never, adsblol: region });
+    const { first } = await answersAroundSweep();
+    expect(first.body.total).toBe(33);
+  });
+
+  it('refreshes from adsb.fi alone, which has no daily limit', async () => {
+    providers({ opensky: refused, adsbfi: region, adsblol: region });
+    await answersAroundSweep();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    requests.length = 0;
+    // The mocked shared cache reloads on every read, as an expired entry would.
+    const { GET } = await import('./route');
+    const pending = GET();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await (await pending).json()).toMatchObject({ total: 33, partial: false });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(requests.filter(r => r.url.includes('adsb.fi') && r.url.includes('/dist/'))).toHaveLength(32);
+    expect(requests.some(r => r.url.includes('adsb.lol'))).toBe(false);
   });
 
   it('lets one regional feed cover for the other', async () => {
@@ -82,7 +103,7 @@ describe('GET /api/flights', () => {
 
   it('keeps a feed that only asked for a pause', async () => {
     let asked = 0;
-    providers({ opensky: refused, adsbfi: url => asked++ ? region(url) : new Response('', { status: 429 }), adsblol: region });
+    providers({ opensky: refused, adsbfi: url => asked++ ? region(url) : new Response('', { status: 429 }), adsblol: refused });
     const { second } = await answersAroundSweep();
     expect(second.body.total).toBe(33);
     expect(second.body.providers.adsbfi_regional).toBeGreaterThan(5);

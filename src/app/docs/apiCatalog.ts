@@ -358,7 +358,7 @@ export const API_GROUPS: ApiGroup[] = [
       {
         path: '/api/malware',
         method: 'GET',
-        summary: 'Live malware hosts from abuse.ch URLhaus, geolocated per address.',
+        summary: 'Live malware hosts from abuse.ch URLhaus, geolocated per address. Needs a free abuse.ch Auth-Key on the server.',
         returns: ['threats', 'total', 'cursor', 'last_poll', 'stream', 'source', 'timestamp'],
       },
       {
