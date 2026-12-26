@@ -12,9 +12,9 @@ import { httpConditional } from './httpJson';
  * rather than an inference from a header — if abuse.ch ever stops answering
  * 304, the feed silently gets 35x more expensive and nothing else would say so.
  */
-const liveIt = process.env.RUN_LIVE_TESTS === '1' ? it : it.skip;
+const liveIt = process.env.RUN_LIVE_TESTS === '1' && process.env.ABUSECH_AUTH_KEY ? it : it.skip;
 
-const RECENT_CSV = 'https://urlhaus.abuse.ch/downloads/csv_recent/';
+const RECENT_CSV = `https://urlhaus-api.abuse.ch/v2/files/exports/${process.env.ABUSECH_AUTH_KEY}/recent.csv`;
 
 describe('httpConditional', () => {
   liveIt('fetches the dump, then answers 304 to the same validators', async () => {

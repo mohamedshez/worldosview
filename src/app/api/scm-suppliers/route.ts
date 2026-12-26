@@ -88,5 +88,6 @@ export async function GET(request: Request) {
     total: dynamicSuppliers.length,
     critical_count: dynamicSuppliers.filter(s => s.risk_level === 'CRITICAL').length,
     timestamp: new Date().toISOString(),
-  }, cached(quakeRes.status === 'fulfilled' && fireRes.status === 'fulfilled' && !fireRes.value.partial ? 'feed' : 'thin'));
+  }, cached(quakeRes.status === 'fulfilled' && fireRes.status === 'fulfilled' && !fireRes.value.partial
+    && alertRes.status === 'fulfilled' && !alertRes.value.partial ? 'feed' : 'thin'));
 }

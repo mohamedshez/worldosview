@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cached } from '@/lib/cacheHeaders';
 import { sharedJson } from '@/lib/sharedCache';
+import { LATE, withinBudget } from '@/lib/budget';
 import { stealthFetch } from '@/lib/stealthFetch';
 
 /**
@@ -276,13 +277,18 @@ const loadWeather = sharedJson<WeatherSnapshot>('weather-events-v1', 5 * 60, asy
   return snapshot;
 });
 
+/** With nothing cached yet, answer after this long and let the client ask again. */
+const BUDGET_MS = 800;
+
 export async function GET() {
   let complete = true;
-  const snapshot = await loadWeather().catch(e => {
+  const loaded = await withinBudget(loadWeather().catch(e => {
     complete = false;
     console.warn('[OSIRIS] weather incomplete:', e instanceof Error ? e.message : e);
     return partial;
-  });
+  }), BUDGET_MS);
+  const late = loaded === LATE;
+  const snapshot = late ? partial ?? { events: [], timestamp: new Date().toISOString() } : loaded;
   if (!snapshot) {
     return NextResponse.json({ events: [], error: 'Failed to fetch weather data' }, { status: 500 });
   }
@@ -293,7 +299,8 @@ export async function GET() {
     events,
     total: events.length,
     timestamp: snapshot.timestamp,
-  }, cached(complete ? 'feed' : 'thin'));
+    partial: late,
+  }, late ? { headers: { 'Cache-Control': 'no-store' } } : cached(complete ? 'feed' : 'thin'));
 }
 
 function normalizeNwsSeverity(severity?: string): Severity {

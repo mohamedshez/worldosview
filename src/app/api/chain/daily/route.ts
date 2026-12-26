@@ -26,6 +26,7 @@ export async function GET(req: Request) {
   try {
     const brief = await buildDailyBrief(days);
     // The upstreams move daily at most; an incomplete brief is retried soon.
+    if (brief.partial) return NextResponse.json(brief, { headers: { 'Cache-Control': 'no-store' } });
     return NextResponse.json(brief, cached(brief.degraded.length ? 'thin' : 'slow'));
   } catch (e) {
     console.error('[OSIRIS] daily brief failed:', e);

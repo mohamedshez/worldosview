@@ -851,9 +851,9 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
         const flightAwareHref = hrefSafe(`https://www.flightaware.com/live/flight/${encodeURIComponent(cs)}`);
         const adsbHref = hrefSafe(`https://globe.adsbexchange.com/?icao=${encodeURIComponent(p.icao24 || '')}`);
         const radarboxHref = hrefSafe(`https://www.radarbox.com/data/flights/${encodeURIComponent(cs)}`);
-        const feedProvider = p.source_provider === 'adsb.fi' ? 'adsb.fi' : 'OpenSky Network';
-        const feedProviderHref = hrefSafe(p.source_provider === 'adsb.fi'
-          ? 'https://adsb.fi'
+        const feedProvider = p.source_provider?.startsWith('adsb.') ? p.source_provider : 'OpenSky Network';
+        const feedProviderHref = hrefSafe(p.source_provider?.startsWith('adsb.')
+          ? `https://${p.source_provider}`
           : 'https://opensky-network.org');
         popup(coords, `<div style="${pStyle}border:1px solid rgba(255,255,255,0.08);">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
@@ -1275,6 +1275,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       'AIS → Lattice': 'https://aisstream.io',
       'ADS-B / OpenSky': 'https://opensky-network.org',
       'ADS-B / adsb.fi': 'https://adsb.fi',
+      'ADS-B / adsb.lol': 'https://adsb.lol',
       'ADS-B → Lattice': 'https://opensky-network.org',
       'Naval Intelligence': 'https://www.odni.gov',
     };
@@ -2063,11 +2064,8 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch('/api/conflicts');
-        if (cancelled) return;
-        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-        const conflictData = await res.json();
-        if (cancelled) return;
+        // The first answer can come without the live events, still loading.
+        await fetchComplete<any>('/api/conflicts', conflictData => {
 
         // Zone anchor markers (war/high/elevated labels)
         const zoneFeatures = (conflictData.zones || []).map((z: any) => ({
@@ -2097,6 +2095,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
           }));
 
         setGeo('conflict-zones', [...zoneFeatures, ...eventFeatures]);
+        }, () => !cancelled);
       } catch (e) {
         // Fallback: if API fails, use minimal known zones
         const FALLBACK_ZONES = [

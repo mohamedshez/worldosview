@@ -23,7 +23,7 @@ describe('GET /api/fires', () => {
   it('puts fires and volcanoes together', async () => {
     const res = await get();
     const body = await res.json();
-    expect(body).toMatchObject({ total: 2, partial: false, source: 'NASA-FIRMS (VIIRS)' });
+    expect(body).toMatchObject({ total: 2, partial: false, source: 'NASA-FIRMS (NOAA-20)' });
     expect(body.fires[0]).toMatchObject({ lat: 10.123, lng: 20.5, type: 'fire' });
     expect(body.fires[1]).toMatchObject({ lat: 37.7, title: '[VOLCANO] Etna', type: 'volcano' });
     expect(res.headers.get('Cache-Control')).toContain('s-maxage=600');
@@ -46,6 +46,12 @@ describe('GET /api/fires', () => {
   it('falls back to the second satellite', async () => {
     let calls = 0;
     const res = await get({ firms: async () => (++calls === 1 ? new Response('', { status: 500 }) : new Response(csv)) });
-    expect(await res.json()).toMatchObject({ partial: false, source: 'NASA-FIRMS (MODIS)' });
+    expect(await res.json()).toMatchObject({ partial: false, source: 'NASA-FIRMS (NOAA-21)' });
+  });
+
+  it('skips a satellite whose file has a header but no fires', async () => {
+    let calls = 0;
+    const res = await get({ firms: async () => new Response(++calls < 3 ? csv.split('\n')[0] : csv) });
+    expect(await res.json()).toMatchObject({ total: 2, partial: false, source: 'NASA-FIRMS (MODIS)' });
   });
 });

@@ -63,6 +63,8 @@ export interface DailyBrief {
   };
   /** Sections that failed or are incomplete, with the reason. */
   degraded: string[];
+  /** A section is still loading: ask again shortly. */
+  partial: boolean;
   sources: string[];
 }
 
@@ -72,7 +74,7 @@ export interface DailyBrief {
  *  keyless callers hard, so anything shorter than this is wasted work. */
 const REVALIDATE_SECONDS = 30 * 60;
 /** Longest a visitor waits for a feed nothing has cached yet. */
-const COLD_WAIT_MS = 4000;
+const COLD_WAIT_MS = 800;
 
 /* ── collectors ──────────────────────────────────────────────── */
 
@@ -222,7 +224,7 @@ async function collectSanctionedWallets(): Promise<{ items: SanctionedWallet[]; 
 
 /* ── entry point ─────────────────────────────────────────────── */
 
-interface Section<T> { items: T[]; degraded: string[] }
+interface Section<T> { items: T[]; degraded: string[]; late?: boolean }
 
 /** Carries whatever an incomplete section did manage to collect. */
 class IncompleteSection extends Error {
@@ -257,7 +259,7 @@ async function section<T>(key: string, label: string, collect: () => Promise<Sec
   const late = new Promise<Section<T>>(resolve => {
     timer = setTimeout(() => {
       after(loading);
-      resolve({ items: [], degraded: [`${label} is still loading, try again shortly`] });
+      resolve({ items: [], degraded: [`${label} is still loading, try again shortly`], late: true });
     }, COLD_WAIT_MS);
   });
   try {
@@ -288,6 +290,7 @@ export async function buildDailyBrief(days = 30): Promise<DailyBrief> {
       sanctioned_wallet_count: sanc.items.length,
     },
     degraded: [...ex.degraded, ...cve.degraded, ...sanc.degraded],
+    partial: [ex, cve, sanc].some(s => s.late),
     sources: ['DefiLlama', 'NVD (NIST)', 'U.S. Treasury OFAC Sanctions List Service'],
   };
 

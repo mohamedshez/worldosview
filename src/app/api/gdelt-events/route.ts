@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { fetchGdeltEvents } from '@/lib/gdeltEvents';
 import { sharedJson } from '@/lib/sharedCache';
+import { LATE, withinBudget } from '@/lib/budget';
 
 export const maxDuration = 60;
 
@@ -27,6 +28,9 @@ function parseQuads(raw: string | null): number[] {
   return [...new Set(quads)].sort();
 }
 
+/** With nothing cached yet, answer after this long and let the client ask again. */
+const BUDGET_MS = 800;
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
 
@@ -36,10 +40,15 @@ export async function GET(req: Request) {
 
   try {
     const load = async () => ({ ...await fetchGdeltEvents({ quads, minArticles, limit }), loadedAt: Date.now() });
-    const kept = await sharedJson(`gdelt-events-v1-${quads.join('')}-${minArticles}-${limit}`, 300, load)();
-    const { events, window, scanned } = Date.now() - kept.loadedAt > MAX_AGE_MS
-      ? await load().catch(() => kept)
-      : kept;
+    const read = async () => {
+      const kept = await sharedJson(`gdelt-events-v1-${quads.join('')}-${minArticles}-${limit}`, 300, load)();
+      return Date.now() - kept.loadedAt > MAX_AGE_MS ? load().catch(() => kept) : kept;
+    };
+    const loaded = await withinBudget(read(), BUDGET_MS);
+    if (loaded === LATE) {
+      return NextResponse.json({ events: [], total: 0, partial: true }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    const { events, window, scanned } = loaded;
 
     return NextResponse.json(
       {

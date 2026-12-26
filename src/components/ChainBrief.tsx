@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef, memo } from 'react';
 import { Loader2, Sparkles, Bug, Flame, ShieldAlert, ExternalLink } from 'lucide-react';
+import { fetchComplete } from '@/lib/fetchComplete';
 
 /**
  * OSIRIS — Daily chain-threat brief.
@@ -50,19 +51,23 @@ function ChainBriefInner() {
   const briefRef = useRef(brief);
   briefRef.current = brief;
 
+  const latestLoad = useRef(0);
   const load = useCallback(async (d: number) => {
+    const id = ++latestLoad.current;
+    const isCurrent = () => latestLoad.current === id;
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/chain/daily?days=${d}`, { cache: 'no-store' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Brief unavailable');
-      setBrief(data);
-      setLastRefresh(new Date());
-    } catch (e: any) {
-      setError(e.message || 'Failed to load brief');
+      // The first answer can come without a section that is still loading;
+      // the vulnerability feed can need 10 seconds.
+      await fetchComplete(`/api/chain/daily?days=${d}`, data => {
+        setBrief(data);
+        setLastRefresh(new Date());
+      }, isCurrent, 8);
+    } catch {
+      if (isCurrent()) setError('Brief unavailable, try again shortly');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, []);
 

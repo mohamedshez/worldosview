@@ -1,7 +1,8 @@
 
 import { NextResponse } from 'next/server';
 import { cached } from '@/lib/cacheHeaders';
-import { cachedSource } from '@/lib/sourceCache';
+import { sharedJson } from '@/lib/sharedCache';
+import { LATE, withinBudget } from '@/lib/budget';
 
 /**
  * OSIRIS — Financial Markets & Commodities API
@@ -153,7 +154,9 @@ async function fetchBatch(tickers: typeof TICKERS, into: Map<string, Quote>): Pr
     while (next < tickers.length) {
       const ticker = tickers[next++];
       const quote = await fetchQuote(ticker);
-      if (quote) into.set(ticker.symbol, quote);
+      if (!quote) continue;
+      into.set(ticker.symbol, quote);
+      lastGood.set(ticker.symbol, quote);
     }
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
@@ -172,20 +175,30 @@ export async function fetchAllQuotes(): Promise<Quote[]> {
   const missed = TICKERS.filter(t => !fresh.has(t.symbol));
   if (missed.length) await fetchBatch(missed, fresh);
 
-  for (const [symbol, quote] of fresh) lastGood.set(symbol, quote);
-
   return TICKERS
     .map(t => fresh.get(t.symbol) || lastGood.get(t.symbol))
     .filter((q): q is Quote => q !== undefined);
 }
 
 /**
- * 60s TTL. The client polls far less often than that; the cache is here so a
- * burst of viewers shares one upstream pass, and — more importantly — so a
- * failed refresh keeps serving the last good prices instead of blanking the
- * whole panel, which is what used to happen on a cold start.
+ * Kept for a minute and shared by every server instance. A pass that lost a
+ * whole section or many symbols is not kept, so the last good prices stay.
  */
-const getQuotes = cachedSource<Quote>('markets', fetchAllQuotes, 60_000);
+const loadQuotes = sharedJson<Quote[]>('market-quotes-v1', 60, async () => {
+  const quotes = await fetchAllQuotes();
+  const sectionMissing = TICKERS.some(t => !quotes.some(q => q.group === t.group));
+  if (sectionMissing || quotes.length < TICKERS.length * 0.8) {
+    throw new Error(`only ${quotes.length} of ${TICKERS.length} quotes available`);
+  }
+  return quotes;
+});
+
+const quotesSoFar = () => TICKERS
+  .map(t => lastGood.get(t.symbol))
+  .filter((q): q is Quote => q !== undefined);
+
+/** With nothing cached yet, answer after this long and let the client ask again. */
+const BUDGET_MS = 800;
 
 /** Chokepoint risk that has a direct read-through to the instruments above. */
 async function fetchScmAlerts(origin: string): Promise<string[]> {
@@ -226,14 +239,26 @@ export function groupQuotes(quotes: Quote[]): Record<string, Record<string, Quot
 export async function GET(request: Request) {
   try {
     const origin = new URL(request.url).origin;
-    const [quotes, scm_alerts] = await Promise.all([getQuotes(), fetchScmAlerts(origin)]);
+    let complete = true;
+    const [loaded, alerts] = await Promise.all([
+      withinBudget(loadQuotes().catch(e => {
+        complete = false;
+        console.warn('[OSIRIS] markets incomplete:', e instanceof Error ? e.message : e);
+        return quotesSoFar();
+      }), BUDGET_MS),
+      // Reading our own maritime route takes most of a second on Vercel, so keep it.
+      withinBudget(sharedJson('market-scm-alerts-v1', 60, () => fetchScmAlerts(origin))(), BUDGET_MS),
+    ]);
+    const late = loaded === LATE || alerts === LATE;
+    const quotes = loaded === LATE ? quotesSoFar() : loaded;
 
     return NextResponse.json({
       ...groupQuotes(quotes),
-      scm_alerts,
+      scm_alerts: alerts === LATE ? [] : alerts,
       count: quotes.length,
       timestamp: new Date().toISOString(),
-    }, cached(quotes.length ? 'positions' : 'thin'));
+      partial: late,
+    }, late ? { headers: { 'Cache-Control': 'no-store' } } : cached(complete ? 'positions' : 'thin'));
   } catch (error) {
     console.error('Markets fetch error:', error);
     return NextResponse.json(
