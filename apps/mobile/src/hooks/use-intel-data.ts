@@ -22,7 +22,9 @@ export function useIntelData() {
     queryKey: ['fires'],
     queryFn: fetchFires,
     staleTime: 10 * 60_000,
-    refetchInterval: 15 * 60_000,
+    // The server answers on time without a slow source; ask twice more for the rest.
+    refetchInterval: ({ state }) =>
+      state.data?.data.partial && !state.data.cached && state.dataUpdateCount < 3 ? 2_000 : 15 * 60_000,
     networkMode: 'always',
   });
   const events = useMemo(

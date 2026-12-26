@@ -133,9 +133,9 @@ export const API_GROUPS: ApiGroup[] = [
         path: '/api/fires',
         method: 'GET',
         summary: 'Active wildfire hotspots from NASA FIRMS.',
-        returns: ['fires', 'total', 'source', 'timestamp'],
+        returns: ['fires', 'total', 'source', 'partial', 'timestamp'],
         env: ['FIRMS_API_KEY'],
-        notes: 'Uses the keyless FIRMS CSV by default; the key only matters if you switch to the per-area API.',
+        notes: 'Uses the keyless FIRMS CSV by default; the key only matters if you switch to the per-area API. `partial: true` means a source was slow or down; ask again shortly.',
       },
       {
         path: '/api/weather',

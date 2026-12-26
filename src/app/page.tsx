@@ -624,8 +624,17 @@ export default function Dashboard() {
     }
     // Fires
     if (activeLayers.fires && !layerFetchedRef.current.has('fires')) {
-      fetchEndpoint('/api/fires');
       layerFetchedRef.current.add('fires');
+      // The first answer can come without the fires that are still loading.
+      fetchComplete<{ fires: unknown[] }>('/api/fires', ({ fires }) => {
+        dataRef.current = { ...dataRef.current, fires };
+        setDataVersion(v => v + 1);
+        setBackendStatus('connected');
+      }).catch(e => {
+        console.warn('[OSIRIS] Suppressed error:', e instanceof Error ? e.message : e);
+        setBackendStatus('error');
+        layerFetchedRef.current.delete('fires');
+      });
     }
     // CCTV
     if (activeLayers.cctv && !layerFetchedRef.current.has('cctv')) {
