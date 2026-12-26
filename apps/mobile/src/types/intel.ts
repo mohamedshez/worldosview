@@ -34,6 +34,8 @@ export interface EarthquakeResponse {
 }
 
 export interface FireResponse {
+  /** A source was slow or failed; the rest may be there on the next request. */
+  partial?: boolean;
   fires: Fire[];
   total: number;
   source: string;

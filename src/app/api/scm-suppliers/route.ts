@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cached } from '@/lib/cacheHeaders';
+import { loadIncidents } from '@/lib/fires';
 
 /**
  * OSIRIS — SCM Supplier Risk Overlay
@@ -50,14 +51,15 @@ export async function GET(request: Request) {
   // without losing the other two.
   const [quakeRes, fireRes, alertRes] = await Promise.allSettled([
     load('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson'),
-    load(`${origin}/api/fires`),
+    // Read directly: /api/fires leaves out what is slow, and a warning must not go missing.
+    loadIncidents(4000),
     load(`${origin}/api/gdelt`),
   ]);
   for (const r of [quakeRes, fireRes, alertRes]) {
     if (r.status === 'rejected') console.error('SCM Risk overlay error:', r.reason);
   }
   const earthquakes = quakeRes.status === 'fulfilled' ? quakeRes.value.features || [] : [];
-  const fires = fireRes.status === 'fulfilled' ? fireRes.value.fires || [] : [];
+  const fires = fireRes.status === 'fulfilled' ? fireRes.value.fires : [];
   // Despite its name /api/gdelt carries GDACS disaster alerts, not conflicts.
   const alerts = alertRes.status === 'fulfilled' ? alertRes.value.events || [] : [];
 
@@ -86,5 +88,5 @@ export async function GET(request: Request) {
     total: dynamicSuppliers.length,
     critical_count: dynamicSuppliers.filter(s => s.risk_level === 'CRITICAL').length,
     timestamp: new Date().toISOString(),
-  }, cached(quakeRes.status === 'fulfilled' ? 'feed' : 'thin'));
+  }, cached(quakeRes.status === 'fulfilled' && fireRes.status === 'fulfilled' && !fireRes.value.partial ? 'feed' : 'thin'));
 }

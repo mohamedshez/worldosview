@@ -49,6 +49,7 @@ const fireSchema = z.object({
 });
 
 const firesSchema = z.object({
+  partial: z.boolean().optional(),
   fires: z.array(fireSchema),
   total: z.number().default(0),
   source: z.string().default('NASA'),
@@ -154,7 +155,9 @@ async function cachedRequest<T>(
     }
     const fetchedAt = Date.now();
     try {
-      await writeApiCache(key, data, fetchedAt);
+      // An incomplete answer must not replace a saved one that may be complete.
+      const partial = typeof data === 'object' && data !== null && 'partial' in data && data.partial;
+      if (!partial || !(await readApiCache<unknown>(key))) await writeApiCache(key, data, fetchedAt);
     } catch {
       // A successful network response remains usable when best-effort persistence fails.
     }
