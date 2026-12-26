@@ -1,12 +1,8 @@
 name: Verify mobile app
 
 on:
-  push:
-    branches: [master, main, "codex/**"]
-    paths:
-      - "apps/mobile/**"
-      - ".github/workflows/mobile-ci.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "apps/mobile/**"
       - ".github/workflows/mobile-ci.yml"
@@ -20,6 +16,7 @@ concurrency:
 
 jobs:
   verify:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
