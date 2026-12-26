@@ -1,7 +1,7 @@
 import https from 'https';
 import zlib from 'zlib';
 import type { IncomingHttpHeaders } from 'http';
-import type { Readable } from 'stream';
+import { pipeline, type Readable, type Transform } from 'stream';
 
 /**
  * OSIRIS — JSON fetch over Node's https client.
@@ -19,7 +19,10 @@ import type { Readable } from 'stream';
 export const OSIRIS_UA = 'WorldOSView/0.2 (+https://github.com/mohamedshez/worldosview)';
 
 export interface RequestOptions {
+  /** Longest silence on the connection. A slow trickle never trips it. */
   timeoutMs?: number;
+  /** Longest time for the whole answer. */
+  deadlineMs?: number;
   headers?: Record<string, string>;
 }
 
@@ -37,7 +40,8 @@ interface RawResponse {
  * once. A 304 resolves with an empty body rather than throwing: it is a
  * successful answer to a conditional request, not an error.
  */
-function request(url: string, { timeoutMs = 20000, headers = {} }: RequestOptions): Promise<RawResponse> {
+function request(url: string, { timeoutMs = 20000, deadlineMs, headers = {} }: RequestOptions): Promise<RawResponse> {
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   return new Promise<RawResponse>((resolve, reject) => {
     const req = https.get(
       url,
@@ -66,9 +70,12 @@ function request(url: string, { timeoutMs = 20000, headers = {} }: RequestOption
         // that — so decode by the header rather than by what we requested.
         const encoding = (res.headers['content-encoding'] || '').toLowerCase();
         let stream: Readable = res;
-        if (encoding === 'gzip') stream = res.pipe(zlib.createGunzip());
-        else if (encoding === 'deflate') stream = res.pipe(zlib.createInflate());
-        else if (encoding === 'br') stream = res.pipe(zlib.createBrotliDecompress());
+        // `pipeline`, not `pipe`: a connection cut off halfway must end the
+        // decoder too, or the promise never settles and its caller waits forever.
+        const decode = (decoder: Transform) => pipeline(res, decoder, err => { if (err) reject(err); });
+        if (encoding === 'gzip') stream = decode(zlib.createGunzip());
+        else if (encoding === 'deflate') stream = decode(zlib.createInflate());
+        else if (encoding === 'br') stream = decode(zlib.createBrotliDecompress());
 
         let body = '';
         stream.setEncoding('utf8');
@@ -77,9 +84,15 @@ function request(url: string, { timeoutMs = 20000, headers = {} }: RequestOption
         stream.on('end', () => resolve({ status, headers: res.headers, body }));
       },
     );
-    req.on('timeout', () => req.destroy(new Error('Upstream timed out')));
+    const giveUp = (reason: string) => {
+      const error = new Error(reason);
+      reject(error);
+      req.destroy(error);
+    };
+    req.on('timeout', () => giveUp('Upstream timed out'));
     req.on('error', reject);
-  });
+    if (deadlineMs) deadline = setTimeout(() => giveUp('Upstream took too long'), deadlineMs);
+  }).finally(() => clearTimeout(deadline));
 }
 
 /** The transport, stopping short of the JSON parse — for CSV and plain text. */
