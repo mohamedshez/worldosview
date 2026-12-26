@@ -55,7 +55,7 @@ export function cachedSource<T>(
     const now = Date.now();
     const entry = store.get(key) as Entry<T> | undefined;
 
-    if (entry && now < entry.expiresAt && entry.data.length > 0) return entry.data;
+    if (entry && now < entry.expiresAt) return entry.data;
     if (entry?.inflight) return entry.inflight;
 
     const inflight = (async () => {
@@ -66,7 +66,8 @@ export function cachedSource<T>(
           store.set(key, { data: entry.data, expiresAt: now + ttlMs, inflight: null });
           return entry.data;
         }
-        store.set(key, { data, expiresAt: now + ttlMs, inflight: null });
+        // Nothing found is remembered only briefly, like a failure below.
+        store.set(key, { data, expiresAt: Date.now() + (data.length > 0 ? ttlMs : 60_000), inflight: null });
         return data;
       } catch (e) {
         if (entry?.data.length) {
@@ -76,7 +77,7 @@ export function cachedSource<T>(
           return entry.data;
         }
         console.warn(`[OSIRIS] ${key} fetch failed with no cache to fall back on:`, e);
-        store.set(key, { data: [], expiresAt: now + 60_000, inflight: null });
+        store.set(key, { data: [], expiresAt: Date.now() + 60_000, inflight: null });
         return [];
       }
     })();

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { cachedSource, clearSourceCache } from './sourceCache';
 
 type Cam = { id: string };
@@ -68,6 +68,19 @@ describe('cachedSource', () => {
   it('returns empty when the first fetch fails with nothing cached', async () => {
     const load = cachedSource<Cam>('t6', async () => { throw new Error('down'); });
     expect(await load()).toEqual([]);
+  });
+
+  it('leaves a source that failed alone for a minute', async () => {
+    vi.useFakeTimers();
+    const fetcher = vi.fn().mockRejectedValue(new Error('down'));
+    const get = cachedSource('failing', fetcher);
+    await get();
+    await get();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(61_000);
+    await get();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
   });
 
   it('keeps separate keys independent', async () => {

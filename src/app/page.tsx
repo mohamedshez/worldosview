@@ -530,30 +530,35 @@ export default function Dashboard() {
   /* `skipWhenHidden` is for background polling only — skipping a *user-initiated*
      load (a layer toggle, or first paint in a background tab) leaves the caller
      believing it fetched, so the layer stays empty until a full reload.
+     `tries` asks again for an answer marked `partial`: the slow part of it is
+     loading behind the response.
      Returns whether data actually landed, so callers can retry. */
   const fetchEndpoint = useCallback(async (
     url: string,
     transform?: (d: any) => any,
     options?: RequestInit,
-    { skipWhenHidden = false }: { skipWhenHidden?: boolean } = {},
+    { skipWhenHidden = false, tries = 1, waitMs = 2000 }: { skipWhenHidden?: boolean; tries?: number; waitMs?: number } = {},
   ): Promise<boolean> => {
     if (skipWhenHidden && typeof document !== 'undefined' && document.hidden) return false;
+    let landed = false;
     try {
-      // Force the browser to bypass its local disk cache for real-time data
-      const res = await fetch(url, { ...options, cache: 'no-store' });
-      if (res.ok) {
+      for (let attempt = 1; ; attempt += 1) {
+        // Force the browser to bypass its local disk cache for real-time data
+        const res = await fetch(url, { ...options, cache: 'no-store' });
+        if (!res.ok) return landed;
         const json = await res.json();
         const d = transform ? transform(json) : json;
         dataRef.current = { ...dataRef.current, ...d };
         setDataVersion(v => v + 1);
         setBackendStatus('connected');
-        return true;
+        landed = true;
+        if (!json.partial || attempt >= tries) return true;
+        await new Promise(resolve => setTimeout(resolve, waitMs));
       }
-      return false;
     } catch (e) {
       console.warn('[OSIRIS] Suppressed error:', e instanceof Error ? e.message : e);
-      setBackendStatus('error');
-      return false;
+      if (!landed) setBackendStatus('error');
+      return landed;
     }
   }, []);
 
@@ -598,6 +603,12 @@ export default function Dashboard() {
     };
   }, [fetchEndpoint]);
 
+  // A first sweep of the regional flight feeds takes up to about 35 seconds.
+  const loadFlights = useCallback(() => fetchEndpoint('/api/flights', d => {
+    const { source, providers, ...flights } = d;
+    return { ...flights, flight_source: source, flight_providers: providers };
+  }, undefined, { tries: 10, waitMs: 4000 }), [fetchEndpoint]);
+
   // ── LAYER-AWARE DATA LOADING — only fetch when layer is toggled ON ──
   const layerFetchedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -605,10 +616,7 @@ export default function Dashboard() {
     // Flights
     if (activeLayers.flights || activeLayers.military || activeLayers.jets || activeLayers.private) {
       if (!layerFetchedRef.current.has('flights')) {
-        fetchEndpoint('/api/flights', d => {
-          const { source, providers, ...flights } = d;
-          return { ...flights, flight_source: source, flight_providers: providers };
-        });
+        loadFlights();
         layerFetchedRef.current.add('flights');
       }
     }
@@ -638,23 +646,13 @@ export default function Dashboard() {
     }
     // CCTV
     if (activeLayers.cctv && !layerFetchedRef.current.has('cctv')) {
-      fetchEndpoint('/api/cctv?region=all&limit=5000');
+      fetchEndpoint('/api/cctv?region=all&limit=5000', undefined, undefined, { tries: 3 });
       layerFetchedRef.current.add('cctv');
     }
     // Maritime
     if (activeLayers.maritime && !layerFetchedRef.current.has('maritime')) {
       fetchEndpoint('/api/maritime', d => ({ maritime_ports: d.ports, maritime_chokepoints: d.chokepoints, maritime_ships: d.ships }));
       layerFetchedRef.current.add('maritime');
-    }
-    // Balloons
-    if (activeLayers.balloons && !layerFetchedRef.current.has('balloons')) {
-      fetchEndpoint('/api/balloons', d => ({ balloons: d.balloons }));
-      layerFetchedRef.current.add('balloons');
-    }
-    // Radiation
-    if (activeLayers.radiation && !layerFetchedRef.current.has('radiation')) {
-      fetchEndpoint('/api/radiation', d => ({ radiation: d.stations }));
-      layerFetchedRef.current.add('radiation');
     }
     // Live News
     if (activeLayers.live_news && !layerFetchedRef.current.has('live_news')) {
@@ -733,18 +731,9 @@ export default function Dashboard() {
   useEffect(() => {
     const intervals: ReturnType<typeof setInterval>[] = [];
     if (activeLayers.flights || activeLayers.military || activeLayers.jets || activeLayers.private) {
-      intervals.push(setInterval(() => fetchEndpoint('/api/flights', d => {
-        const { source, providers, ...flights } = d;
-        return { ...flights, flight_source: source, flight_providers: providers };
-      }), 300000)); // 5 min (was 2 min)
+      intervals.push(setInterval(loadFlights, 300000)); // 5 min (was 2 min)
     }
 
-    if (activeLayers.balloons) {
-      intervals.push(setInterval(() => fetchEndpoint('/api/balloons', d => ({ balloons: d.balloons })), 300000)); // 5m
-    }
-    if (activeLayers.radiation) {
-      intervals.push(setInterval(() => fetchEndpoint('/api/radiation', d => ({ radiation: d.stations })), 300000)); // 5m
-    }
     if (activeLayers.maritime) {
       intervals.push(setInterval(() => fetchEndpoint('/api/maritime', d => ({ maritime_ports: d.ports, maritime_chokepoints: d.chokepoints, maritime_ships: d.ships })), 10000)); // 10s
     }
@@ -756,7 +745,7 @@ export default function Dashboard() {
       }, 10000)); // 10s — rapid refresh
     }
     return () => intervals.forEach(clearInterval);
-  }, [activeLayers, fetchEndpoint]);
+  }, [activeLayers, fetchEndpoint, loadFlights]);
 
   /* ── LIVE MALWARE — pushed over SSE while the layer is on ──
      Detections arrive when URLhaus reports them rather than on a timer, so
@@ -858,7 +847,7 @@ export default function Dashboard() {
         properties: {
           domain: 'AIR',
           name: f.callsign?.trim() || 'TRACK',
-          source: f.source_provider === 'adsb.fi' ? 'ADS-B / adsb.fi' : 'ADS-B / OpenSky',
+          source: `ADS-B / ${f.source_provider?.startsWith('adsb.') ? f.source_provider : 'OpenSky'}`,
         },
       });
     }
