@@ -246,7 +246,8 @@ export async function GET(request: Request) {
         console.warn('[OSIRIS] markets incomplete:', e instanceof Error ? e.message : e);
         return quotesSoFar();
       }), BUDGET_MS),
-      withinBudget(fetchScmAlerts(origin), BUDGET_MS),
+      // Reading our own maritime route takes most of a second on Vercel, so keep it.
+      withinBudget(sharedJson('market-scm-alerts-v1', 60, () => fetchScmAlerts(origin))(), BUDGET_MS),
     ]);
     const late = loaded === LATE || alerts === LATE;
     const quotes = loaded === LATE ? quotesSoFar() : loaded;
