@@ -634,7 +634,7 @@ const REGION_FETCHERS: Record<string, RegionFetcher> = Object.fromEntries(
  * fetching lands in time for the next request rather than being thrown away —
  * this drops a slow region from the current response, not from the map.
  */
-const REGION_BUDGET_MS = 700;
+const REGION_BUDGET_MS = 500;
 
 function withBudget(region: string, fetcher: RegionFetcher, onLate: () => void): ReturnType<RegionFetcher> {
   let timer: ReturnType<typeof setTimeout>;
@@ -818,9 +818,9 @@ export async function GET(request: Request) {
     const returned = cameras.length;
     const truncated = returned < available;
 
-    // Without its slow regions the answer is incomplete, so it is not kept long.
-    const cacheControl = late || available < 50
-      ? cacheControlFor('thin')
+    // Without its slow regions the answer is incomplete: the client asks again.
+    const cacheControl = late ? 'no-store'
+      : available < 50 ? cacheControlFor('thin')
       : 'public, s-maxage=300, stale-while-revalidate=86400';
 
     return NextResponse.json({
@@ -830,6 +830,7 @@ export async function GET(request: Request) {
       available,
       truncated,
       limit,
+      partial: late,
       sources: countBySource(cameras),
       available_sources: availableSources,
       regions: regionsToFetch,

@@ -91,7 +91,7 @@ export const API_GROUPS: ApiGroup[] = [
         summary: 'Live ADS-B aircraft, bucketed by class.',
         returns: ['commercial_flights', 'private_flights', 'private_jets', 'military_flights', 'source'],
         notes:
-          'Uses OpenSky (optional OAuth2 credentials improve quota) with adsb.fi as the last-resort fallback and military supplement. The adsb.fi feed requires attribution and is limited to personal, non-commercial use; replace or license it for commercial distribution. Each bucket is an array; sum them for a total.',
+          'Uses OpenSky (optional OAuth2 credentials improve quota). When OpenSky does not answer, busy air corridors are filled from adsb.fi and adsb.lol; `providers` counts each feed and `opensky_error` says why OpenSky is missing. While a sweep of those feeds is running the answer is marked `partial`: ask again after a few seconds. Military traffic always comes from adsb.fi. adsb.fi requires attribution and is limited to personal, non-commercial use; adsb.lol data is under ODbL 1.0 and requires attribution. Each bucket is an array; sum them for a total.',
       },
       {
         path: '/api/satellites',
@@ -358,7 +358,7 @@ export const API_GROUPS: ApiGroup[] = [
       {
         path: '/api/malware',
         method: 'GET',
-        summary: 'Live malware hosts from abuse.ch URLhaus, geolocated per address.',
+        summary: 'Live malware hosts from abuse.ch URLhaus, geolocated per address. Needs a free abuse.ch Auth-Key on the server.',
         returns: ['threats', 'total', 'cursor', 'last_poll', 'stream', 'source', 'timestamp'],
       },
       {

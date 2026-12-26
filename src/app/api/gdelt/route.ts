@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { stealthFetch } from '@/lib/stealthFetch';
+import { LATE, withinBudget } from '@/lib/budget';
+import { sharedJson } from '@/lib/sharedCache';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -24,15 +25,9 @@ function decodeEntities(s: string): string {
     .replace(/&amp;/g, '&');
 }
 
-export async function GET() {
-  try {
-    const res = await fetch('https://www.gdacs.org/xml/rss.xml', { signal: AbortSignal.timeout(15000),
-      next: { revalidate: 300 }, // Cache 5 min
-    });
-
-    if (!res.ok) {
-      return NextResponse.json({ events: [], error: 'GDACS unavailable' });
-    }
+const loadAlerts = sharedJson<any[]>('gdacs-alerts-v1', 5 * 60, async () => {
+    const res = await fetch('https://www.gdacs.org/xml/rss.xml', { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+    if (!res.ok) throw new Error(`GDACS responded ${res.status}`);
 
     const xml = await res.text();
     // Split by <item> instead of using regex to avoid ReDoS on large XML
@@ -83,13 +78,27 @@ export async function GET() {
       });
     }
 
+    if (allEvents.length === 0) throw new Error('GDACS sent no alerts');
+    return allEvents;
+});
+
+/** With nothing cached yet, answer after this long and let the client ask again. */
+const BUDGET_MS = 800;
+
+export async function GET() {
+  try {
+    const loaded = await withinBudget(loadAlerts(), BUDGET_MS);
+    const late = loaded === LATE;
+    const allEvents = late ? [] : loaded;
+
     return NextResponse.json({
       events: allEvents,
       total: allEvents.length,
       timestamp: new Date().toISOString(),
       source: 'GDACS RSS API',
+      partial: late,
     }, {
-      headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600' },
+      headers: { 'Cache-Control': late ? 'no-store' : 'public, s-maxage=300, stale-while-revalidate=3600' },
     });
   } catch (error) {
     console.error('[OSIRIS] GDACS fetch error:', error);

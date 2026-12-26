@@ -13,6 +13,7 @@ export async function fetchComplete<T extends object>(
   url: string,
   onAnswer: (data: T) => void,
   isCurrent: () => boolean = () => true,
+  maxTries = MAX_TRIES,
 ): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
     const res = await fetch(url);
@@ -24,7 +25,7 @@ export async function fetchComplete<T extends object>(
     const data = await res.json() as T & { partial?: boolean; pending?: boolean };
     if (!isCurrent()) return;
     onAnswer(data);
-    if (!(data.partial || data.pending) || attempt === MAX_TRIES) return;
+    if (!(data.partial || data.pending) || attempt === maxTries) return;
     await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
     if (!isCurrent()) return;
   }
