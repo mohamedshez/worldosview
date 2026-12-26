@@ -1,8 +1,10 @@
 import { LATE, withinBudget } from '@/lib/budget';
 import { sharedJson } from '@/lib/sharedCache';
 
+// Suomi NPP is left out: its file has been coming back with a header and no fires.
 const FIRMS_SOURCES = [
-  { url: 'https://firms.modaps.eosdis.nasa.gov/data/active_fire/suomi-npp-viirs-c2/csv/SUOMI_VIIRS_C2_Global_24h.csv', source: 'NASA-FIRMS (VIIRS)' },
+  { url: 'https://firms.modaps.eosdis.nasa.gov/data/active_fire/noaa-20-viirs-c2/csv/J1_VIIRS_C2_Global_24h.csv', source: 'NASA-FIRMS (NOAA-20)' },
+  { url: 'https://firms.modaps.eosdis.nasa.gov/data/active_fire/noaa-21-viirs-c2/csv/J2_VIIRS_C2_Global_24h.csv', source: 'NASA-FIRMS (NOAA-21)' },
   { url: 'https://firms.modaps.eosdis.nasa.gov/data/active_fire/modis-c6.1/csv/MODIS_C6_1_Global_24h.csv', source: 'NASA-FIRMS (MODIS)' },
 ];
 
@@ -36,8 +38,8 @@ interface Incidents {
 // download, so the sampled result is shared rather than rebuilt per request.
 // The two sources are kept apart, so neither has to wait for the other.
 
-/** NASA FIRMS global 24h CSV, no API key needed. The second satellite is the fallback. */
-const loadFirms = sharedJson<{ fires: Fire[]; source: string }>('fires-firms-v1', 10 * 60, async () => {
+/** NASA FIRMS global 24h CSV, no API key needed. Each later satellite is a fallback. */
+const loadFirms = sharedJson<{ fires: Fire[]; source: string }>('fires-firms-v2', 10 * 60, async () => {
   for (const { url, source } of FIRMS_SOURCES) {
     try {
       const res = await fetch(url, {
