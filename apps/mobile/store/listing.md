@@ -28,7 +28,8 @@ Recent earthquakes, fires and volcanoes on one map, with facts on any place.
 WorldOSView puts public information about the world on one fast, dark map.
 
 WHAT IS HAPPENING
-• Earthquakes of magnitude 2.5 and above from the last 24 hours, from the U.S. Geological Survey
+• Earthquakes of magnitude 2.5 and above from the last 24 hours, from the U.S. Geological Survey, and smaller ones around Portugal from IPMA
+• Flood risk zones: a worldwide river flood model from Copernicus, and ratings for Portugal from ThinkHazard!
 • Fire detections and active volcanoes, from NASA FIRMS and EONET
 • A feed of the same events, so you can scan them as a list and jump to any of them on the map
 
@@ -48,7 +49,7 @@ PRIVATE BY DESIGN
 
 WorldOSView shows public information that can be late, incomplete or wrong. Do not use it for emergencies or safety decisions: follow your local authorities.
 
-WorldOSView is independent. It is not affiliated with or endorsed by USGS, NASA or any other government body or data provider named here. Sources: earthquake.usgs.gov, firms.modaps.eosdis.nasa.gov, eonet.gsfc.nasa.gov, openstreetmap.org, wikipedia.org and wikidata.org.
+WorldOSView is independent. It is not affiliated with or endorsed by USGS, NASA, IPMA, Copernicus, the World Bank or any other government body or data provider named here. Sources: earthquake.usgs.gov, ipma.pt, global-flood.emergency.copernicus.eu, thinkhazard.org, firms.modaps.eosdis.nasa.gov, eonet.gsfc.nasa.gov, openstreetmap.org, wikipedia.org and wikidata.org.
 
 ## Links
 

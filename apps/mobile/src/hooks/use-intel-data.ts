@@ -5,6 +5,7 @@ import * as Network from 'expo-network';
 import {
   fetchEarthquakes,
   fetchFires,
+  fetchHazardAreas,
   fetchRegionDossier,
   searchPlaces,
   toIntelEvents,
@@ -15,7 +16,9 @@ export function useIntelData() {
     queryKey: ['earthquakes'],
     queryFn: fetchEarthquakes,
     staleTime: 60_000,
-    refetchInterval: 3 * 60_000,
+    // The server answers on time without a slow source; ask twice more for the rest.
+    refetchInterval: ({ state }) =>
+      state.data?.data.partial && !state.data.cached && state.dataUpdateCount < 3 ? 2_000 : 3 * 60_000,
     networkMode: 'always',
   });
   const fires = useQuery({
@@ -41,6 +44,17 @@ export function useIntelData() {
     error: earthquakes.error || fires.error,
     refetch: () => Promise.all([earthquakes.refetch(), fires.refetch()]),
   };
+}
+
+/** Asked for only once the flood zones layer is on. */
+export function useHazardAreas(enabled: boolean) {
+  return useQuery({
+    queryKey: ['hazard-areas'],
+    queryFn: fetchHazardAreas,
+    enabled,
+    staleTime: 24 * 60 * 60_000,
+    networkMode: 'always',
+  });
 }
 
 export function usePlaceSearch(query: string) {

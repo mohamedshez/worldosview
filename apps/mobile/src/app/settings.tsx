@@ -6,7 +6,7 @@ import { palette, radius, spacing, type } from '@/theme/tokens';
 import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
-import { Database, ExternalLink, Globe2, MapPinned, Radio, ShieldCheck, Trash2 } from 'lucide-react-native';
+import { Droplets, Database, ExternalLink, Globe2, MapPinned, Radio, ShieldCheck, Trash2 } from 'lucide-react-native';
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -66,8 +66,9 @@ export default function SettingsScreen() {
     <Screen title="Settings" subtitle="DEVICE & DATA CONTROLS" padded={false}>
       <ScrollView contentContainerStyle={styles.content}>
         <Section title="MAP LAYERS">
-          <SettingRow icon={Radio} title="Earthquakes" body="USGS M2.5+ events from the last 24 hours" value={layers.earthquakes} onChange={(value) => update('earthquakes', value)} />
+          <SettingRow icon={Radio} title="Earthquakes" body="USGS worldwide M2.5+ from the last 24 hours, and IPMA M2.0+ around Portugal from the last 7 days" value={layers.earthquakes} onChange={(value) => update('earthquakes', value)} />
           <SettingRow icon={Globe2} title="Thermal events" body="NASA FIRMS fire detections and EONET volcanoes" value={layers.fires} onChange={(value) => update('fires', value)} />
+          <SettingRow icon={Droplets} title="Flood risk zones" body="Copernicus river flood model worldwide, and ThinkHazard! ratings for Portugal" value={layers.floodZones} onChange={(value) => update('floodZones', value)} />
           <SettingRow icon={MapPinned} title="My location" body="Show foreground location while the app is in use" value={layers.location} onChange={(value) => update('location', value)} />
         </Section>
 
@@ -88,7 +89,7 @@ export default function SettingsScreen() {
             <ShieldCheck color={palette.success} size={22} />
             <View style={styles.rowCopy}>
               <Text style={styles.rowTitle}>Public-source mode</Text>
-              <Text style={styles.rowBody}>This release intentionally excludes active scanning, CCTV, AIS, and AI analysis. Location is requested only after you turn it on and is not sent to our server. The map loads the area in view from OpenFreeMap.</Text>
+              <Text style={styles.rowBody}>This release intentionally excludes active scanning, CCTV, AIS, and AI analysis. Location is requested only after you turn it on and is not sent to our server. The map loads the area in view from OpenFreeMap and, with flood zones on, from Copernicus.</Text>
             </View>
           </View>
           <LinkRow title="Privacy policy" path="/privacy" />

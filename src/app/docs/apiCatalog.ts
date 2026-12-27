@@ -125,9 +125,16 @@ export const API_GROUPS: ApiGroup[] = [
       {
         path: '/api/earthquakes',
         method: 'GET',
-        summary: 'Recent seismic events from the USGS feed.',
-        returns: ['earthquakes', 'total', 'timestamp'],
-        notes: 'M2.5+ over the trailing day. Each event carries `magnitude`, `place`, `depth`, `time`, `tsunami`, `alert`.',
+        summary: 'Recent seismic events from USGS (worldwide) and IPMA (Portugal).',
+        returns: ['earthquakes', 'total', 'partial', 'timestamp'],
+        notes: 'USGS: M2.5+ over the trailing day. IPMA: M2.0+ over the trailing week around the Azores, Madeira and mainland Portugal. Each event carries `magnitude`, `place`, `depth`, `time`, `source`; USGS events add `tsunami` and `alert`. `depthUnknown: true` marks a `depth` of 0 that is really missing. `partial: true` means a source was slow or down; ask again shortly.',
+      },
+      {
+        path: '/api/portugal-hazards',
+        method: 'GET',
+        summary: 'Flood and other natural hazard ratings for the districts and islands of Portugal, from ThinkHazard!.',
+        returns: ['areas', 'total', 'source', 'license'],
+        notes: 'Levels run from `very low` to `high`; a missing hazard has no data. `flood` is the highest of the river, urban and coastal ratings. Last published by GFDRR / World Bank in 2020.',
       },
       {
         path: '/api/fires',

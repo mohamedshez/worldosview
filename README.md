@@ -50,6 +50,7 @@ WorldOSView is a fast, map-first open-source intelligence workspace for live avi
 - Responsive Next.js 16 web application
 - Installable PWA with a branded offline screen
 - MapLibre globe/map powered by OpenFreeMap with visible attribution
+- Earthquakes from USGS and IPMA, and flood risk zones from Copernicus GloFAS and ThinkHazard!
 - Dozens of server-side API routes for public data aggregation and optional integrations
 - OSINT, market, route, alert, layer, search, drawing, camera, and live-feed panels
 - No hidden visitor-IP telemetry

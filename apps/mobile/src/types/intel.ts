@@ -5,6 +5,9 @@ export interface Earthquake {
   lat: number;
   lng: number;
   depth: number;
+  /** The source gave no depth; `depth` is then 0. */
+  depthUnknown?: boolean;
+  source?: string;
   magnitude: number;
   place: string;
   time: number;
@@ -27,6 +30,8 @@ export interface Fire {
 }
 
 export interface EarthquakeResponse {
+  /** A source was slow or failed; the rest may be there on the next request. */
+  partial?: boolean;
   earthquakes: Earthquake[];
   total: number;
   timestamp: string;
@@ -41,6 +46,25 @@ export interface FireResponse {
   source: string;
   timestamp: string;
   error?: string;
+}
+
+export type FloodLevel = 'very low' | 'low' | 'medium' | 'high';
+
+/** Hazard ratings of one Portuguese district or island, from ThinkHazard!. */
+export interface HazardArea {
+  id: number;
+  name: string;
+  region: string;
+  lat: number;
+  lng: number;
+  hazards: Record<string, string>;
+  /** The highest flood rating; null without data. */
+  flood: FloodLevel | null;
+  url: string;
+}
+
+export interface HazardAreasResponse {
+  areas: HazardArea[];
 }
 
 export interface GeoResult {
@@ -122,6 +146,7 @@ export interface RecentSearch {
 export interface LayerPreferences {
   earthquakes: boolean;
   fires: boolean;
+  floodZones: boolean;
   location: boolean;
 }
 

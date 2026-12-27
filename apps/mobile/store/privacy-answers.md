@@ -11,7 +11,8 @@ SDK, an account, a new data source or a new permission. They must match
 | Typed place search | Our server, then Photon | Find the place |
 | Coordinates of a place the user opened, rounded to 2 decimals | Our server, then Nominatim, Wikipedia and Wikidata | Region dossier |
 | Map area in view | OpenFreeMap | Draw the map |
-| IP address and device type of each request | Vercel (our host) and OpenFreeMap | Unavoidable part of any request |
+| Map area in view, only with the flood zones layer on | Copernicus Emergency Management Service (globalfloods.eu) | Draw the flood zones |
+| IP address and device type of each request | Vercel (our host), OpenFreeMap and, with flood zones on, Copernicus | Unavoidable part of any request |
 
 The device's position is never sent to our server. The map moves to it at a wide
 zoom, so OpenFreeMap is asked for the surrounding area. Saved items, settings and

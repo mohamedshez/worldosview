@@ -7,6 +7,7 @@ import type {
   EarthquakeResponse,
   FireResponse,
   GeoResult,
+  HazardAreasResponse,
   IntelEvent,
 } from '@/types/intel';
 
@@ -19,6 +20,8 @@ const earthquakeSchema = z.object({
   lat: z.number(),
   lng: z.number(),
   depth: z.number(),
+  depthUnknown: z.boolean().optional(),
+  source: z.string().optional(),
   magnitude: z.number(),
   place: z.string(),
   time: z.number(),
@@ -30,6 +33,7 @@ const earthquakeSchema = z.object({
 });
 
 const earthquakesSchema = z.object({
+  partial: z.boolean().optional(),
   earthquakes: z.array(earthquakeSchema),
   total: z.number().default(0),
   timestamp: z.string().default(''),
@@ -55,6 +59,21 @@ const firesSchema = z.object({
   source: z.string().default('NASA'),
   timestamp: z.string().default(''),
   error: z.string().optional(),
+});
+
+const hazardAreasSchema = z.object({
+  areas: z.array(
+    z.object({
+      id: z.number(),
+      name: z.string(),
+      region: z.string(),
+      lat: z.number(),
+      lng: z.number(),
+      hazards: z.record(z.string(), z.string()),
+      flood: z.enum(['very low', 'low', 'medium', 'high']).nullable(),
+      url: z.string(),
+    }),
+  ),
 });
 
 const geoResultSchema = z.object({
@@ -195,6 +214,10 @@ export function fetchFires(): Promise<CachedResult<FireResponse>> {
   return cachedRequest('/api/fires', 'fires', firesSchema);
 }
 
+export function fetchHazardAreas(): Promise<CachedResult<HazardAreasResponse>> {
+  return cachedRequest('/api/portugal-hazards', 'portugal-hazards', hazardAreasSchema);
+}
+
 export async function searchPlaces(query: string): Promise<CachedResult<GeoResult[]>> {
   const normalized = query.trim();
   const result = await cachedRequest(
@@ -231,13 +254,13 @@ export function toIntelEvents(
     id: `earthquake:${item.id}`,
     kind: 'earthquake',
     title: `M${item.magnitude.toFixed(1)} earthquake`,
-    subtitle: item.place,
+    subtitle: item.source === 'IPMA' ? `${item.place} · IPMA` : item.place,
     lat: item.lat,
     lng: item.lng,
     timestamp: item.time,
     severity: Math.min(1, Math.max(0.1, item.magnitude / 8)),
     metricLabel: 'DEPTH',
-    metricValue: `${item.depth.toFixed(1)} km`,
+    metricValue: item.depthUnknown ? 'unknown' : `${item.depth.toFixed(1)} km`,
     sourceUrl: item.url,
     raw: item,
   }));

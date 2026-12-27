@@ -77,7 +77,7 @@ function translateEarthquakes(events: any[]): PolybolosEntity[] {
     position: { lat: eq.lat, lng: eq.lng },
     threat: eq.magnitude >= 6 ? ThreatLevel.CRITICAL : eq.magnitude >= 5 ? ThreatLevel.HIGH : eq.magnitude >= 4 ? ThreatLevel.ELEVATED : ThreatLevel.LOW,
     classification: Classification.UNCLASSIFIED,
-    source: { provider: 'osiris', feed: 'usgs-earthquakes', originalId: eq.id, confidence: 0.99 },
+    source: { provider: 'osiris', feed: eq.source === 'IPMA' ? 'ipma-earthquakes' : 'usgs-earthquakes', originalId: eq.id, confidence: 0.99 },
     timestamp: new Date().toISOString(),
     properties: { magnitude: eq.magnitude, depth: eq.depth, place: eq.place },
     display: { color: eq.magnitude >= 6 ? '#FF1744' : '#FF9500', icon: 'dot-red', layerType: 'circle' as const, glow: eq.magnitude >= 5 },
