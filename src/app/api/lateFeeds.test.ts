@@ -8,6 +8,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('feeds whose provider is slow', () => {
   it.each([
+    ['earthquakes', () => import('./earthquakes/route'), { earthquakes: [] }],
     ['weather', () => import('./weather/route'), { events: [] }],
     ['gdelt', () => import('./gdelt/route'), { events: [] }],
     ['satellites', () => import('./satellites/route'), { satellites: [] }],

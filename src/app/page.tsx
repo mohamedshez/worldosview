@@ -15,6 +15,7 @@ import FlightWatchPanel, { type WatchedFlight, type FlightTelemetry, type Aircra
 import type { NavProgress } from '@/lib/navigation';
 import type { LiveDetection } from '@/lib/malware-intel';
 import ScaleBar from '@/components/ScaleBar';
+import FloodLegend from '@/components/FloodLegend';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import { fetchComplete } from '@/lib/fetchComplete';
 import { applySettings, loadSavedSettings } from '@/lib/style-tokens';
@@ -302,6 +303,7 @@ export default function Dashboard() {
     live_news: true,
     earthquakes: true,
     fires: false,
+    flood_zones: false,
     weather: false,
     radiation: false,
     infrastructure: false,
@@ -570,9 +572,8 @@ export default function Dashboard() {
   // ── PROGRESSIVE DATA LOADING (request-optimized) ──
   useEffect(() => {
     // Priority 1: Core feeds (always needed for panels)
-    const eqUrl = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson';
-    const eqTransform = (data: any) => ({ earthquakes: (data.features || []).map((f: any) => ({ id: f.id, lat: f.geometry?.coordinates?.[1] || 0, lng: f.geometry?.coordinates?.[0] || 0, depth: f.geometry?.coordinates?.[2] || 0, magnitude: f.properties?.mag, place: f.properties?.place, time: f.properties?.time, url: f.properties?.url, tsunami: f.properties?.tsunami, type: f.properties?.type, felt: f.properties?.felt, alert: f.properties?.alert })) });
-    fetchEndpoint(eqUrl, eqTransform);
+    const eqTransform = (data: any) => ({ earthquakes: data.earthquakes });
+    fetchEndpoint('/api/earthquakes', eqTransform, undefined, UNTIL_COMPLETE);
     fetchEndpoint('/api/news');
     /* A cold start can time out every upstream quote and return an all-empty
        feed. Waiting a full poll interval to find out leaves the panel blank for
@@ -596,7 +597,7 @@ export default function Dashboard() {
 
     // Polling — OPTIMIZED intervals to minimize edge requests
     const intervals = [
-      setInterval(() => fetchEndpoint(eqUrl, eqTransform, undefined, { skipWhenHidden: true }), 900000),  // 15 min (was 5)
+      setInterval(() => fetchEndpoint('/api/earthquakes', eqTransform, undefined, { skipWhenHidden: true }), 900000),  // 15 min (was 5)
       setInterval(() => fetchEndpoint('/api/news', undefined, undefined, { skipWhenHidden: true }), 1800000),        // 30 min (was 10)
       setInterval(() => fetchEndpoint('/api/markets', d => ({ markets: d }), undefined, { skipWhenHidden: true }), 900000), // 15 min (was 5)
     ];
@@ -876,7 +877,7 @@ export default function Dashboard() {
         if (!eq.lat || !eq.lng) continue;
         sdkEntities.push({
           type: 'Feature', geometry: { type: 'Point', coordinates: [eq.lng, eq.lat] },
-          properties: { domain: 'LAND', name: `M${eq.magnitude} ${eq.place || ''}`, source: 'USGS' },
+          properties: { domain: 'LAND', name: `M${eq.magnitude} ${eq.place || ''}`, source: eq.source || 'USGS' },
         });
       }
     }
@@ -1239,6 +1240,8 @@ export default function Dashboard() {
           ? { left: '12px', bottom: 'calc(75px + env(safe-area-inset-bottom, 0px))' }
           : { left: '120px' }}
       >
+        {activeLayers.flood_zones && <FloodLegend />}
+
         {/* Unified Control Strip */}
         <div className="flex items-center gap-[3px] p-[3px] pointer-events-auto rounded-xl border border-[var(--border-primary)] bg-[var(--bg-panel)] backdrop-blur-2xl shadow-[0_8px_32px_rgba(0,0,0,0.55)]">
           <ViewSegment layoutId="view-projection" active={mapProjection === 'globe'} onClick={() => setMapProjection('globe')} title="3D Globe" icon={Globe} label="3D" />

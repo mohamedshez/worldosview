@@ -1,0 +1,498 @@
+[
+  {
+    "id": 1886,
+    "name": "Ilha da Madeira",
+    "region": "Madeira",
+    "lat": 32.748,
+    "lng": -16.987,
+    "hazards": {
+      "Coastal flood": "medium",
+      "Earthquake": "very low",
+      "Landslide": "low",
+      "Tsunami": "low",
+      "Volcano": "medium",
+      "Extreme heat": "very low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/1886-madeira-islands-por-ilha-da-madeira-madeira"
+  },
+  {
+    "id": 1887,
+    "name": "Ilha de Porto Santo",
+    "region": "Madeira",
+    "lat": 33.061,
+    "lng": -16.347,
+    "hazards": {
+      "Coastal flood": "medium",
+      "Earthquake": "very low",
+      "Landslide": "low",
+      "Tsunami": "low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/1887-madeira-islands-por-ilha-de-porto-santo-madeira"
+  },
+  {
+    "id": 2386,
+    "name": "Aveiro",
+    "region": "Mainland Portugal",
+    "lat": 40.729,
+    "lng": -8.462,
+    "hazards": {
+      "River flood": "high",
+      "Urban flood": "high",
+      "Coastal flood": "high",
+      "Earthquake": "low",
+      "Landslide": "high",
+      "Tsunami": "low",
+      "Water scarcity": "low",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2386-portugal-aveiro"
+  },
+  {
+    "id": 2387,
+    "name": "Beja",
+    "region": "Mainland Portugal",
+    "lat": 37.83,
+    "lng": -7.941,
+    "hazards": {
+      "River flood": "low",
+      "Urban flood": "low",
+      "Coastal flood": "high",
+      "Earthquake": "medium",
+      "Landslide": "low",
+      "Tsunami": "medium",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2387-portugal-beja"
+  },
+  {
+    "id": 2388,
+    "name": "Braga",
+    "region": "Mainland Portugal",
+    "lat": 41.554,
+    "lng": -8.303,
+    "hazards": {
+      "River flood": "medium",
+      "Urban flood": "low",
+      "Coastal flood": "high",
+      "Earthquake": "low",
+      "Landslide": "high",
+      "Tsunami": "low",
+      "Water scarcity": "low",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2388-portugal-braga"
+  },
+  {
+    "id": 2389,
+    "name": "Braganca",
+    "region": "Mainland Portugal",
+    "lat": 41.511,
+    "lng": -6.853,
+    "hazards": {
+      "River flood": "very low",
+      "Urban flood": "low",
+      "Earthquake": "low",
+      "Landslide": "medium",
+      "Water scarcity": "low",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2389-portugal-braganca"
+  },
+  {
+    "id": 2390,
+    "name": "Castelo Branco",
+    "region": "Mainland Portugal",
+    "lat": 39.948,
+    "lng": -7.497,
+    "hazards": {
+      "River flood": "low",
+      "Urban flood": "low",
+      "Earthquake": "low",
+      "Landslide": "high",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2390-portugal-castelo-branco"
+  },
+  {
+    "id": 2391,
+    "name": "Coimbra",
+    "region": "Mainland Portugal",
+    "lat": 40.208,
+    "lng": -8.331,
+    "hazards": {
+      "River flood": "high",
+      "Urban flood": "high",
+      "Coastal flood": "very low",
+      "Earthquake": "low",
+      "Landslide": "high",
+      "Tsunami": "low",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2391-portugal-coimbra"
+  },
+  {
+    "id": 2392,
+    "name": "Evora",
+    "region": "Mainland Portugal",
+    "lat": 38.603,
+    "lng": -7.837,
+    "hazards": {
+      "River flood": "low",
+      "Urban flood": "medium",
+      "Earthquake": "medium",
+      "Landslide": "low",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2392-portugal-evora"
+  },
+  {
+    "id": 2393,
+    "name": "Faro",
+    "region": "Mainland Portugal",
+    "lat": 37.245,
+    "lng": -8.133,
+    "hazards": {
+      "River flood": "high",
+      "Urban flood": "low",
+      "Coastal flood": "high",
+      "Earthquake": "medium",
+      "Landslide": "high",
+      "Tsunami": "medium",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2393-portugal-faro"
+  },
+  {
+    "id": 2394,
+    "name": "Guarda",
+    "region": "Mainland Portugal",
+    "lat": 40.642,
+    "lng": -7.225,
+    "hazards": {
+      "River flood": "low",
+      "Urban flood": "low",
+      "Earthquake": "low",
+      "Landslide": "high",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2394-portugal-guarda"
+  },
+  {
+    "id": 2395,
+    "name": "Ilha da Graciosa",
+    "region": "Azores",
+    "lat": 39.05,
+    "lng": -28.003,
+    "hazards": {
+      "Landslide": "medium",
+      "Tsunami": "low",
+      "Extreme heat": "very low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/2395-azores-islands-por-ilha-da-graciosa-acores"
+  },
+  {
+    "id": 2397,
+    "name": "Ilha das Flores",
+    "region": "Azores",
+    "lat": 39.445,
+    "lng": -31.203,
+    "hazards": {
+      "Coastal flood": "medium",
+      "Landslide": "medium",
+      "Tsunami": "medium",
+      "Volcano": "medium",
+      "Extreme heat": "very low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/2397-azores-islands-por-ilha-das-flores-acores"
+  },
+  {
+    "id": 2398,
+    "name": "Ilha de Santa Maria",
+    "region": "Azores",
+    "lat": 36.97,
+    "lng": -25.098,
+    "hazards": {
+      "Coastal flood": "high",
+      "Landslide": "high",
+      "Tsunami": "low",
+      "Extreme heat": "very low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/2398-azores-islands-por-ilha-de-santa-maria-acores"
+  },
+  {
+    "id": 2399,
+    "name": "Ilha de Sao Jorge",
+    "region": "Azores",
+    "lat": 38.642,
+    "lng": -28.033,
+    "hazards": {
+      "Coastal flood": "high",
+      "Landslide": "high",
+      "Tsunami": "low",
+      "Volcano": "medium",
+      "Extreme heat": "very low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/2399-azores-islands-por-ilha-de-sao-jorge-acores"
+  },
+  {
+    "id": 2400,
+    "name": "Ilha de Sao Miguel",
+    "region": "Azores",
+    "lat": 37.8,
+    "lng": -25.489,
+    "hazards": {
+      "Coastal flood": "medium",
+      "Landslide": "high",
+      "Tsunami": "medium",
+      "Volcano": "high",
+      "Extreme heat": "very low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/2400-azores-islands-por-ilha-de-sao-miguel-acores"
+  },
+  {
+    "id": 2401,
+    "name": "Ilha do Corvo",
+    "region": "Azores",
+    "lat": 39.7,
+    "lng": -31.108,
+    "hazards": {
+      "Landslide": "high",
+      "Tsunami": "low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/2401-azores-islands-por-ilha-do-corvo-acores"
+  },
+  {
+    "id": 2402,
+    "name": "Ilha do Faial",
+    "region": "Azores",
+    "lat": 38.577,
+    "lng": -28.701,
+    "hazards": {
+      "Coastal flood": "medium",
+      "Tsunami": "medium",
+      "Volcano": "medium",
+      "Extreme heat": "very low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/2402-azores-islands-por-ilha-do-faial-acores"
+  },
+  {
+    "id": 2403,
+    "name": "Ilha do Pico",
+    "region": "Azores",
+    "lat": 38.467,
+    "lng": -28.32,
+    "hazards": {
+      "Coastal flood": "high",
+      "Landslide": "medium",
+      "Tsunami": "medium",
+      "Volcano": "medium",
+      "Extreme heat": "very low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/2403-azores-islands-por-ilha-do-pico-acores"
+  },
+  {
+    "id": 2404,
+    "name": "Ilha Terceira",
+    "region": "Azores",
+    "lat": 38.721,
+    "lng": -27.206,
+    "hazards": {
+      "Coastal flood": "medium",
+      "Landslide": "medium",
+      "Tsunami": "medium",
+      "Volcano": "medium",
+      "Extreme heat": "very low",
+      "Wildfire": "very low"
+    },
+    "url": "https://thinkhazard.org/en/report/2404-azores-islands-por-ilha-terceira-acores"
+  },
+  {
+    "id": 2405,
+    "name": "Leiria",
+    "region": "Mainland Portugal",
+    "lat": 39.723,
+    "lng": -8.767,
+    "hazards": {
+      "River flood": "high",
+      "Urban flood": "medium",
+      "Coastal flood": "medium",
+      "Earthquake": "medium",
+      "Landslide": "medium",
+      "Tsunami": "low",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2405-portugal-leiria"
+  },
+  {
+    "id": 2406,
+    "name": "Lisboa",
+    "region": "Mainland Portugal",
+    "lat": 39.005,
+    "lng": -9.178,
+    "hazards": {
+      "River flood": "high",
+      "Urban flood": "low",
+      "Coastal flood": "medium",
+      "Earthquake": "medium",
+      "Landslide": "medium",
+      "Tsunami": "medium",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2406-portugal-lisboa"
+  },
+  {
+    "id": 2407,
+    "name": "Portalegre",
+    "region": "Mainland Portugal",
+    "lat": 39.191,
+    "lng": -7.617,
+    "hazards": {
+      "River flood": "low",
+      "Urban flood": "low",
+      "Earthquake": "medium",
+      "Landslide": "low",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2407-portugal-portalegre"
+  },
+  {
+    "id": 2408,
+    "name": "Porto",
+    "region": "Mainland Portugal",
+    "lat": 41.226,
+    "lng": -8.348,
+    "hazards": {
+      "River flood": "medium",
+      "Urban flood": "medium",
+      "Coastal flood": "medium",
+      "Earthquake": "low",
+      "Landslide": "high",
+      "Tsunami": "low",
+      "Water scarcity": "low",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2408-portugal-porto"
+  },
+  {
+    "id": 2409,
+    "name": "Santarem",
+    "region": "Mainland Portugal",
+    "lat": 39.298,
+    "lng": -8.472,
+    "hazards": {
+      "River flood": "high",
+      "Urban flood": "medium",
+      "Earthquake": "medium",
+      "Landslide": "high",
+      "Tsunami": "medium",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2409-portugal-santarem"
+  },
+  {
+    "id": 2410,
+    "name": "Setubal",
+    "region": "Mainland Portugal",
+    "lat": 38.311,
+    "lng": -8.646,
+    "hazards": {
+      "River flood": "high",
+      "Urban flood": "low",
+      "Coastal flood": "high",
+      "Earthquake": "medium",
+      "Landslide": "medium",
+      "Tsunami": "medium",
+      "Water scarcity": "medium",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2410-portugal-setubal"
+  },
+  {
+    "id": 2411,
+    "name": "Viana do Castelo",
+    "region": "Mainland Portugal",
+    "lat": 41.877,
+    "lng": -8.501,
+    "hazards": {
+      "River flood": "high",
+      "Urban flood": "medium",
+      "Coastal flood": "high",
+      "Earthquake": "low",
+      "Landslide": "high",
+      "Tsunami": "low",
+      "Water scarcity": "very low",
+      "Extreme heat": "low",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2411-portugal-viana-do-castelo"
+  },
+  {
+    "id": 2412,
+    "name": "Vila Real",
+    "region": "Mainland Portugal",
+    "lat": 41.559,
+    "lng": -7.622,
+    "hazards": {
+      "River flood": "very low",
+      "Urban flood": "low",
+      "Earthquake": "low",
+      "Landslide": "high",
+      "Water scarcity": "low",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2412-portugal-vila-real"
+  },
+  {
+    "id": 2413,
+    "name": "Viseu",
+    "region": "Mainland Portugal",
+    "lat": 40.805,
+    "lng": -7.863,
+    "hazards": {
+      "River flood": "medium",
+      "Urban flood": "low",
+      "Earthquake": "low",
+      "Landslide": "high",
+      "Water scarcity": "low",
+      "Extreme heat": "medium",
+      "Wildfire": "high"
+    },
+    "url": "https://thinkhazard.org/en/report/2413-portugal-viseu"
+  }
+]

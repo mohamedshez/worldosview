@@ -10,6 +10,7 @@ const publicMobileApiRoutes = [
   '/api/health',
   '/api/earthquakes',
   '/api/fires',
+  '/api/portugal-hazards',
   '/api/geosearch',
   '/api/region-dossier',
 ];

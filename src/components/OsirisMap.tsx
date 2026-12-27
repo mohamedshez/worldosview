@@ -7,6 +7,8 @@ import { fetchComplete } from '@/lib/fetchComplete';
 import { createSatelliteLayer, parseColor, type SatPoint } from '@/lib/satellite-layer';
 import { MAP_DEFAULTS, MAP_PALETTE_KEYS, readMapPalette, satColorFor, type MapPalette } from '@/lib/map-palette';
 import { STYLE_EVENT } from '@/lib/style-tokens';
+import { FLOOD_ATTRIBUTION, FLOOD_LEVEL_COLORS, FLOOD_TILES } from '@/lib/floodTiles';
+import type { HazardArea } from '@/lib/floodZones';
 import { arrivalBeacons } from '@/lib/malware-intel';
 import SatelliteCard, { type SatelliteDetail } from '@/components/SatelliteCard';
 import CctvPreviews, { type PreviewCamera } from '@/components/CctvPreviews';
@@ -321,7 +323,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       createDot(map, 'dot-fire', isGhost ? phantomPurple : '#E65100', 10);
       createDot(map, 'dot-cctv', cameraColor, 10);
 
-      const sources = ['flights','military','jets','private-fl','satellites','earthquakes','gdelt','day-night','cctv','fires','weather','infrastructure','maritime','maritime-choke','maritime-ships','live-news','conflict-zones', 'war-alerts-targets', 'war-alerts-lines', 'balloons', 'radiation', 'ip-sweep-devices', 'ip-sweep-pulse', 'ip-sweep-connections', 'scan-targets', 'sdk-entities', 'sdk-links', 'malware-nodes', 'malware-new', 'network-mesh', 'cyber-arcs', 'cyber-heads', 'cyber-impacts', 'gdelt-events', 'cf-outages', 'cf-attacks'];
+      const sources = ['flights','military','jets','private-fl','satellites','earthquakes','gdelt','day-night','cctv','fires','weather','infrastructure','maritime','maritime-choke','maritime-ships','live-news','conflict-zones', 'war-alerts-targets', 'war-alerts-lines', 'balloons', 'radiation', 'ip-sweep-devices', 'ip-sweep-pulse', 'ip-sweep-connections', 'scan-targets', 'sdk-entities', 'sdk-links', 'malware-nodes', 'malware-new', 'network-mesh', 'cyber-arcs', 'cyber-heads', 'cyber-impacts', 'gdelt-events', 'cf-outages', 'cf-attacks', 'flood-areas'];
       sources.forEach(s => map.addSource(s, { type: 'geojson', data: EMPTY_FC }));
 
       // ── FLIGHT ROUTE VISUALIZATION SOURCES & LAYERS ──
@@ -366,6 +368,13 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
 
       // Day/Night
       map.addLayer({ id: 'day-night-fill', type: 'fill', source: 'day-night', paint: { 'fill-color': isGhost ? '#0D0030' : '#000022', 'fill-opacity': 0.35 }});
+
+      // Flood ratings of Portuguese districts and islands (the river flood tiles are added on first use)
+      map.addLayer({ id: 'flood-area-dots', type: 'circle', source: 'flood-areas', paint: {
+        'circle-radius': ['interpolate',['linear'],['zoom'], 3,4, 7,9],
+        'circle-color': ['match', ['get','flood'], ...Object.entries(FLOOD_LEVEL_COLORS).flat(), '#8A8880'] as any,
+        'circle-opacity': 0.75, 'circle-stroke-width': 1.5, 'circle-stroke-color': '#99CCFF',
+      }});
 
       // Earthquakes — amber threat spectrum
       map.addLayer({ id: 'eq-circles', type: 'circle', source: 'earthquakes', paint: {
@@ -992,29 +1001,47 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       map.flyTo({ center: coords, zoom: Math.max(map.getZoom(), 13), duration: 1000 });
     });
 
-    // ── Earthquakes (with USGS link) ──
+    // ── Flood and other hazard ratings (ThinkHazard!) ──
+    map.on('click', 'flood-area-dots', e => {
+      if (!e.features?.length) return;
+      const p = e.features[0].properties as any;
+      const coords = (e.features[0].geometry as any).coordinates;
+      const rows = Object.entries((p.hazards ?? {}) as Record<string, string>).map(([hazard, level]) =>
+        `<div style="color:#A8A59C;">${htmlEsc(hazard)}</div><div style="color:${FLOOD_LEVEL_COLORS[level] || '#E8E6E0'};font-weight:700;">${htmlEsc(level.toUpperCase())}</div>`).join('');
+      popup(coords, `<div style="${pStyle}border:1px solid rgba(153,204,255,0.3);">
+        <div style="color:#99CCFF;font-size:14px;font-weight:700;margin-bottom:4px;">${htmlEsc(p.name)}</div>
+        <div style="font-size:9px;color:#E8E6E0;margin-bottom:8px;">${htmlEsc(p.region)} · HAZARD RATINGS</div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:4px 16px;font-size:10px;">${rows}</div>
+        <div style="font-size:9px;color:#A8A59C;margin-top:8px;max-width:260px;line-height:1.5;">Rating for the whole area, last published in 2020. Not for decisions about one place. Source: ThinkHazard!, GFDRR / World Bank, CC BY.</div>
+        <a href="${hrefSafe(p.url)}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:#99CCFF;border:1px solid rgba(153,204,255,0.4);background:rgba(153,204,255,0.1);">FULL REPORT</a>
+      </div>`);
+    });
+
+    // ── Earthquakes (with a link to the agency that reported it) ──
     map.on('click', 'eq-circles', e => {
       if (!e.features?.length) return;
       const p = e.features[0].properties as any;
       const coords = (e.features[0].geometry as any).coordinates;
       const earthquakeHref = hrefSafe(p.source === 'NIGGG-BAS'
         ? 'https://ndc.niggg.bas.bg/'
+        : p.source === 'IPMA' ? p.url
         : `https://earthquake.usgs.gov/earthquakes/eventpage/${encodeURIComponent(p.id || '')}`);
       popup(coords, `<div style="${pStyle}border:1px solid rgba(255,149,0,0.3);">
         <div style="color:#FF9500;font-size:14px;font-weight:700;margin-bottom:4px;">M${htmlEsc(p.magnitude)} EARTHQUAKE</div>
         <div style="font-size:9px;color:#E8E6E0;margin-bottom:8px;">${htmlEsc(p.place||'Unknown location')}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:9px;">
-          <div><span style="color:#5C5A54;">DEPTH</span><br/><span style="color:#E8E6E0;">${htmlEsc(p.depth||'—')}km</span></div>
+          <div><span style="color:#5C5A54;">DEPTH</span><br/><span style="color:#E8E6E0;">${p.depthUnknown ? 'unknown' : `${htmlEsc(p.depth ?? '—')} km`}</span></div>
           <div><span style="color:#5C5A54;">COORDS</span><br/><span style="color:#E8E6E0;">${coords[1].toFixed(3)}, ${coords[0].toFixed(3)}</span></div>
+          ${p.time ? `<div style="grid-column:1/-1;"><span style="color:#5C5A54;">TIME</span><br/><span style="color:#E8E6E0;">${new Date(p.time).toISOString().slice(0, 16).replace('T', ' ')} UTC</span></div>` : ''}
         </div>
-        <a href="${earthquakeHref}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:#FF9500;border:1px solid rgba(255,149,0,0.4);background:rgba(255,149,0,0.1);">📊 ${p.source === 'NIGGG-BAS' ? 'NIGGG-BAS' : 'USGS DETAILS'}</a>
+        <a href="${earthquakeHref}" target="_blank" rel="noopener noreferrer" style="${linkStyle}color:#FF9500;border:1px solid rgba(255,149,0,0.4);background:rgba(255,149,0,0.1);">📊 ${p.source === 'NIGGG-BAS' ? 'NIGGG-BAS' : p.source === 'IPMA' ? 'IPMA SEISMICITY' : 'USGS DETAILS'}</a>
       </div>`);
     });
 
     // ── Satellites (SatNOGS powered) ──
     // Layers with their own click handlers. The satellite pick defers to
     // these, and to nothing else — the basemap is not a click target.
-    const CLICKABLE_LAYERS = new Set(['conflict-icons','cctv-dots','eq-circles','fires-heat',
+    const CLICKABLE_LAYERS = new Set(['conflict-icons','cctv-dots','eq-circles','flood-area-dots','fires-heat',
       'gdelt-dots','weather-dots','infra-dots','maritime-dots','choke-dots','news-dots',
       'balloon-dots','rad-dots','ship-dots','sweep-device-dots','scan-targets-dots',
       'sdk-sea','sdk-air','sdk-intel','malware-dots','cyber-heads','gdelt-events-dots',
@@ -1346,7 +1373,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
     });
 
     // ── Generic hover for clickables ──
-    ['conflict-icons','cctv-dots','eq-circles','fires-heat','gdelt-dots','weather-dots','infra-dots','maritime-dots','choke-dots','news-dots','balloon-dots','rad-dots','ship-dots','sweep-device-dots','scan-targets-dots','sdk-sea','sdk-sea-glow','sdk-sea-atmo','sdk-air','sdk-air-glow','sdk-air-atmo','sdk-intel','sdk-intel-glow','sdk-intel-atmo','malware-dots','cyber-heads','gdelt-events-dots','cf-outage-dots','cf-attack-dots'].forEach(layer => {
+    ['conflict-icons','cctv-dots','eq-circles','flood-area-dots','fires-heat','gdelt-dots','weather-dots','infra-dots','maritime-dots','choke-dots','news-dots','balloon-dots','rad-dots','ship-dots','sweep-device-dots','scan-targets-dots','sdk-sea','sdk-sea-glow','sdk-sea-atmo','sdk-air','sdk-air-glow','sdk-air-atmo','sdk-intel','sdk-intel-glow','sdk-intel-atmo','malware-dots','cyber-heads','gdelt-events-dots','cf-outage-dots','cf-attack-dots'].forEach(layer => {
       map.on('mouseenter', layer, () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', layer, () => { map.getCanvas().style.cursor = ''; });
     });
@@ -1693,7 +1720,7 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
 
   useEffect(() => {
     if (!mapReady) return;
-    setGeo('earthquakes', activeLayers.earthquakes && data.earthquakes ? data.earthquakes.map((eq: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [eq.lng, eq.lat] }, properties: { id: eq.id, magnitude: eq.magnitude, place: eq.place, depth: eq.depth, source: eq.source } })) : []);
+    setGeo('earthquakes', activeLayers.earthquakes && data.earthquakes ? data.earthquakes.map((eq: any) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [eq.lng, eq.lat] }, properties: { id: eq.id, magnitude: eq.magnitude, place: eq.place, depth: eq.depth, depthUnknown: eq.depthUnknown, source: eq.source, time: eq.time, url: eq.url } })) : []);
   }, [mapReady, data.earthquakes, activeLayers.earthquakes, setGeo]);
 
   /** Catalogue rows -> the packed form the 3D layer draws. */
@@ -2356,6 +2383,31 @@ function OsirisMap({ data, activeLayers, onEntityClick, onMouseCoords, onRightCl
       console.warn('[OSIRIS] 3D terrain toggle error:', e);
     }
   }, [mapReady, activeLayers.terrain_3d]);
+
+  // Flood risk zones: river flood tiles worldwide, and area ratings for Portugal
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map) return;
+    const on = !!activeLayers.flood_zones;
+    if (on && !map.getSource('flood-tiles')) {
+      map.addSource('flood-tiles', { type: 'raster', tiles: [FLOOD_TILES], tileSize: 256, attribution: FLOOD_ATTRIBUTION });
+      map.addLayer({ id: 'flood-raster', type: 'raster', source: 'flood-tiles', paint: { 'raster-opacity': 0.7 } }, 'day-night-fill');
+    }
+    setVis(['flood-raster', 'flood-area-dots'], on);
+    if (!on) return;
+
+    let cancelled = false;
+    fetch('/api/portugal-hazards')
+      .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
+      .then(({ areas }: { areas: HazardArea[] }) => {
+        if (cancelled) return;
+        setGeo('flood-areas', areas.map(({ lat, lng, flood, ...area }) => ({
+          type: 'Feature', geometry: { type: 'Point', coordinates: [lng, lat] }, properties: { ...area, flood: flood ?? 'no data' },
+        })));
+      })
+      .catch(error => console.warn('Hazard ratings failed:', error));
+    return () => { cancelled = true; };
+  }, [mapReady, activeLayers.flood_zones, setGeo, setVis]);
 
   // Satellite / Dark style switching
   useEffect(() => {

@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
-import { Flame, LocateFixed, RefreshCw, Waves, X } from 'lucide-react-native';
+import { Droplets, Flame, LocateFixed, RefreshCw, Waves, X } from 'lucide-react-native';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -14,14 +14,17 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandMark } from '@/components/brand-mark';
+import { FloodLegend } from '@/components/flood-legend';
+import { HazardCard } from '@/components/hazard-card';
 import { IntelCard } from '@/components/intel-card';
 import { IntelMap } from '@/components/intel-map';
 import { LayerChip } from '@/components/layer-chip';
 import { StatusBanner } from '@/components/status-banner';
-import { useConnectivity, useIntelData } from '@/hooks/use-intel-data';
+import { useConnectivity, useHazardAreas, useIntelData } from '@/hooks/use-intel-data';
 import { useIntelStore } from '@/store/intel-store';
+import { FLOOD_DOT_OUTLINE } from '@/theme/flood';
 import { palette, radius, shadow, spacing, type } from '@/theme/tokens';
-import type { IntelEvent } from '@/types/intel';
+import type { HazardArea, IntelEvent } from '@/types/intel';
 import { isPhoneLandscape } from '@/utils/layout';
 
 export default function MapScreen() {
@@ -40,12 +43,15 @@ export default function MapScreen() {
   const setLayer = useIntelStore((state) => state.setLayer);
   const focus = useIntelStore((state) => state.mapFocus);
   const focusMap = useIntelStore((state) => state.focusMap);
+  const hazardAreas = useHazardAreas(layers.floodZones);
   const [selected, setSelected] = useState<IntelEvent | null>(null);
+  const [selectedArea, setSelectedArea] = useState<HazardArea | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
 
-  const toggle = async (key: 'earthquakes' | 'fires') => {
+  const toggle = async (key: 'earthquakes' | 'fires' | 'floodZones') => {
     await Haptics.selectionAsync();
+    if (key === 'floodZones') setSelectedArea(null);
     await setLayer(key, !layers[key]);
   };
 
@@ -74,6 +80,7 @@ export default function MapScreen() {
     <>
       <LayerChip label="Earthquakes" count={earthquakes.data?.data.total ?? 0} active={layers.earthquakes} color={palette.cyan} icon={Waves} onPress={() => toggle('earthquakes')} />
       <LayerChip label="Thermal" count={fires.data?.data.total ?? 0} active={layers.fires} color={palette.fire} icon={Flame} onPress={() => toggle('fires')} />
+      <LayerChip label="Flood zones" active={layers.floodZones} color={FLOOD_DOT_OUTLINE} icon={Droplets} onPress={() => toggle('floodZones')} />
     </>
   );
 
@@ -83,11 +90,19 @@ export default function MapScreen() {
         events={events}
         showEarthquakes={layers.earthquakes}
         showFires={layers.fires}
+        showFloodZones={layers.floodZones}
+        hazardAreas={hazardAreas.data?.data.areas ?? []}
         showLocation={layers.location}
         focus={focus}
         onSelect={(event) => {
           Haptics.selectionAsync();
+          setSelectedArea(null);
           setSelected(event);
+        }}
+        onSelectArea={(area) => {
+          Haptics.selectionAsync();
+          setSelected(null);
+          setSelectedArea(area);
         }}
       />
 
@@ -160,12 +175,19 @@ export default function MapScreen() {
           </View>
         )}
 
-        {selected && (
+        {layers.floodZones && !selected && !selectedArea && (
           <View style={[styles.selection, { left: tablet ? 36 : edgeLeft, width: selectionWidth }]}>
-            <Pressable accessibilityLabel="Close details" accessibilityRole="button" onPress={() => setSelected(null)} style={styles.close}>
+            <FloodLegend />
+          </View>
+        )}
+
+        {(selected || selectedArea) && (
+          <View style={[styles.selection, { left: tablet ? 36 : edgeLeft, width: selectionWidth }]}>
+            <Pressable accessibilityLabel="Close details" accessibilityRole="button" onPress={() => { setSelected(null); setSelectedArea(null); }} style={styles.close}>
               <X color={palette.textMuted} size={17} />
             </Pressable>
-            <IntelCard event={selected} />
+            {selected && <IntelCard event={selected} />}
+            {selectedArea && <HazardCard area={selectedArea} />}
           </View>
         )}
       </SafeAreaView>

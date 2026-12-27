@@ -22,6 +22,7 @@ import type {
 const defaultLayers: LayerPreferences = {
   earthquakes: true,
   fires: true,
+  floodZones: false,
   location: false,
 };
 
@@ -59,7 +60,7 @@ export const useIntelStore = create<IntelState>((set, get) => ({
             listRecentSearches(),
             readLayerPreferences(),
           ]);
-          set({ saved, recentSearches, layers: layers ?? defaultLayers, hydrated: true });
+          set({ saved, recentSearches, layers: { ...defaultLayers, ...layers }, hydrated: true });
         } catch {
           // Keep the live client usable if a device cannot open its local database.
           set({ hydrated: true });

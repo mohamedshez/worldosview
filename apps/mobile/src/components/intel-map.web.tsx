@@ -2,15 +2,18 @@ import { Globe2 } from 'lucide-react-native';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { palette, spacing, type } from '@/theme/tokens';
-import type { IntelEvent, MapFocus } from '@/types/intel';
+import type { HazardArea, IntelEvent, MapFocus } from '@/types/intel';
 
 interface IntelMapProps {
   events: IntelEvent[];
   showEarthquakes: boolean;
   showFires: boolean;
+  showFloodZones: boolean;
   showLocation: boolean;
+  hazardAreas: HazardArea[];
   focus?: MapFocus | null;
   onSelect: (event: IntelEvent) => void;
+  onSelectArea: (area: HazardArea) => void;
 }
 
 export function IntelMap({ events, showEarthquakes, showFires }: IntelMapProps) {

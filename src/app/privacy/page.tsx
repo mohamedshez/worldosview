@@ -36,7 +36,7 @@ export default function PrivacyPage() {
           <li><strong>Place searches.</strong> The text you type goes to our server, which passes it to Photon, a place search service, to find matches.</li>
           <li><strong>Region dossiers.</strong> When you open a place, its coordinates, rounded to about one kilometre, go to our server, which asks Nominatim (OpenStreetMap), Wikipedia and Wikidata about that place.</li>
           <li><strong>Events.</strong> Earthquake and fire data is requested from our server without any information about you.</li>
-          <li><strong>Map tiles.</strong> The map loads directly from OpenFreeMap.</li>
+          <li><strong>Map tiles.</strong> The map loads directly from OpenFreeMap. With the flood zones layer on, flood tiles load from the Copernicus Emergency Management Service.</li>
         </ul>
         <p>Our server asks Photon, Nominatim, Wikipedia and Wikidata itself, so they do not receive your IP address.</p>
       </DocumentSection>
@@ -48,7 +48,7 @@ export default function PrivacyPage() {
       <DocumentSection title="The website">
         <ul>
           <li>It uses Vercel Web Analytics to count visits.</li>
-          <li>It loads fonts from Google, and map tiles and imagery from OpenFreeMap and Esri. Embedded videos come from YouTube once shown. These services receive your IP address.</li>
+          <li>It loads fonts from Google, and map tiles and imagery from OpenFreeMap, Esri and, with the flood zones layer on, the Copernicus Emergency Management Service. Embedded videos come from YouTube once shown. These services receive your IP address.</li>
           <li>Anything you enter in a lookup tool, such as a domain, IP address or username, is sent through our server to the public sources that answer that lookup.</li>
           <li>When you ask for your approximate position by IP address, our server sends your IP address to an IP location service.</li>
           <li>Your display settings are kept in your browser.</li>

@@ -3,22 +3,27 @@ import {
   GeoJSONSource,
   Layer,
   Map,
+  RasterSource,
   UserLocation,
   type CameraRef,
 } from '@maplibre/maplibre-react-native';
 import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { FLOOD_ATTRIBUTION, FLOOD_DOT_OUTLINE, FLOOD_LEVEL_COLORS, FLOOD_TILES } from '@/theme/flood';
 import { OPENFREEMAP_STYLE_URL, palette } from '@/theme/tokens';
-import type { IntelEvent, MapFocus } from '@/types/intel';
+import type { HazardArea, IntelEvent, MapFocus } from '@/types/intel';
 
 interface IntelMapProps {
   events: IntelEvent[];
   showEarthquakes: boolean;
   showFires: boolean;
+  showFloodZones: boolean;
   showLocation: boolean;
+  hazardAreas: HazardArea[];
   focus?: MapFocus | null;
   onSelect: (event: IntelEvent) => void;
+  onSelectArea: (area: HazardArea) => void;
 }
 
 function eventCollection(events: IntelEvent[], kind: 'earthquake' | 'thermal') {
@@ -40,17 +45,33 @@ function eventCollection(events: IntelEvent[], kind: 'earthquake' | 'thermal') {
   };
 }
 
+function areaCollection(areas: HazardArea[]) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: areas.map((area) => ({
+      type: 'Feature' as const,
+      id: area.id,
+      geometry: { type: 'Point' as const, coordinates: [area.lng, area.lat] },
+      properties: { areaId: area.id, color: FLOOD_LEVEL_COLORS[area.flood ?? 'no data'] },
+    })),
+  };
+}
+
 export function IntelMap({
   events,
   showEarthquakes,
   showFires,
+  showFloodZones,
   showLocation,
+  hazardAreas,
   focus,
   onSelect,
+  onSelectArea,
 }: IntelMapProps) {
   const camera = useRef<CameraRef>(null);
   const quakeData = useMemo(() => eventCollection(events, 'earthquake'), [events]);
   const fireData = useMemo(() => eventCollection(events, 'thermal'), [events]);
+  const areaData = useMemo(() => areaCollection(hazardAreas), [hazardAreas]);
 
   useEffect(() => {
     if (!focus) return;
@@ -82,6 +103,38 @@ export function IntelMap({
           initialViewState={{ center: [10, 24], zoom: 1.8 }}
         />
         {showLocation && <UserLocation animated minDisplacement={8} />}
+
+        {showFloodZones && (
+          <RasterSource id="flood-source" tiles={[FLOOD_TILES]} tileSize={256} attribution={FLOOD_ATTRIBUTION}>
+            {/* Under the place names, so it also stays under every event. */}
+            <Layer id="flood-depth" type="raster" beforeId="place_other" paint={{ 'raster-opacity': 0.7 }} />
+          </RasterSource>
+        )}
+
+        {showFloodZones && (
+          <GeoJSONSource
+            id="hazard-areas-source"
+            data={areaData}
+            hitbox={{ top: 16, right: 16, bottom: 16, left: 16 }}
+            onPress={(event) => {
+              event.stopPropagation();
+              const id = event.nativeEvent.features[0]?.properties?.areaId;
+              const area = hazardAreas.find((item) => item.id === Number(id));
+              if (area) onSelectArea(area);
+            }}>
+            <Layer
+              id="hazard-area-points"
+              type="circle"
+              paint={{
+                'circle-color': ['get', 'color'],
+                'circle-radius': 7,
+                'circle-stroke-color': FLOOD_DOT_OUTLINE,
+                'circle-stroke-width': 1.5,
+                'circle-opacity': 0.8,
+              }}
+            />
+          </GeoJSONSource>
+        )}
 
         {showEarthquakes && (
           <GeoJSONSource
